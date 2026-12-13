@@ -66,6 +66,7 @@ export function MembersAdmin({
                 <span className="flex-1">상태</span>
                 <span className="w-9" />
               </div>
+              {members.length === 0 && <p className="py-4 text-sm text-muted-foreground">등록된 구성원이 없어요.</p>}
               {members.map((m) => {
                 const me = m.id === meId;
                 const on = m.id === selectedId;

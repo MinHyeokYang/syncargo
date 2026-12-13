@@ -1,3 +1,4 @@
+import { Card } from "@/components/app/card";
 import { Page, PageTitle } from "@/components/app/page-header";
 import { getCompanyMailScope } from "@syncargo/backend/data";
 import { AdminNotice } from "../admin-notice";
@@ -10,7 +11,11 @@ export default async function AdminMailPage() {
     <Page owner crumbs={[{ label: "관리자 모드" }, { label: "메일 연결 범위" }]}>
       <AdminNotice />
       <PageTitle title="메일 연결 범위" description="어느 사서함을 언제부터 읽을지 정해요" />
-      <MailScopeEditor scope={scope} />
+      {scope.mailboxes.length > 0 ? (
+        <MailScopeEditor scope={scope} />
+      ) : (
+        <Card className="text-sm text-muted-foreground">연결된 사서함이 없어요.</Card>
+      )}
     </Page>
   );
 }

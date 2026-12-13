@@ -168,6 +168,15 @@ function ScopeTab({ scope }: { scope: MailScope }) {
   const [from, setFrom] = useState(syncFrom);
   const fromOptions = Array.from(new Set([syncFrom, "2026-01-01", "2026-07-01", "2026-08-16"])).sort();
 
+  if (scope.mailboxes.length === 0) {
+    return (
+      <Card>
+        <CardHeader title="읽는 사서함" />
+        <p className="py-4 text-sm text-muted-foreground">연결된 사서함이 없어요.</p>
+      </Card>
+    );
+  }
+
   return (
     <>
       <div className="flex items-start gap-5">
@@ -279,6 +288,7 @@ function MembersTab({ members, meId }: { members: Member[]; meId: string | null 
             <span className="w-[200px]">역할</span>
             <span className="flex-1">조회 범위</span>
           </div>
+          {members.length === 0 && <p className="py-4 text-sm text-muted-foreground">등록된 구성원이 없어요.</p>}
           {members.map((m) => {
             const me = m.id === meId;
             return (

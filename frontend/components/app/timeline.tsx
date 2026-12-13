@@ -7,6 +7,7 @@ export interface TimelineEntry {
   id: string;
   kind: CaseEventKind;
   title: string;
+  label?: string;
   /** "11/12 · A전자 박과장" */
   meta: string;
   /** 오른쪽: "원문 ↗" 링크 또는 버튼 */
@@ -54,8 +55,8 @@ export function Timeline({ entries, className }: { entries: TimelineEntry[]; cla
             >
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex items-center gap-2">
-                  <Pill tone={TONE[e.kind]}>{EVENT_KIND_LABEL[e.kind]}</Pill>
-                  <p className="truncate text-[15px] font-semibold text-foreground">{e.title}</p>
+                  <Pill tone={TONE[e.kind]}>{e.label ?? EVENT_KIND_LABEL[e.kind]}</Pill>
+                  <p className={cn("text-[15px] font-semibold text-foreground", e.label ? "min-w-0 [overflow-wrap:anywhere]" : "truncate")}>{e.title}</p>
                 </div>
                 <p className={cn("text-[13px]", issue ? "text-danger-ink" : "text-muted-foreground")}>{e.meta}</p>
               </div>

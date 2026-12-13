@@ -1,10 +1,11 @@
 /**
  * 데이터 접근 계층 (backend). 프론트엔드는 반드시 이 파일의 async 함수로만 데이터를 가져온다.
- * 지금은 ./mock 을 읽고, 나중에 이 파일의 내부만 Supabase / Microsoft Graph 로 교체한다.
+ * 로컬 개발 환경에서 가져온 업무 자료를 기존 화면 모델로 제공한다.
  * 서버(Next.js 서버 컴포넌트·Server Action)에서만 호출할 것 — 클라이언트 컴포넌트는 `import type`만.
  */
-import * as db from "./mock";
+import * as initialData from "./mock";
 import { NO_CODE_LABEL, STAGE_ORDER, STATUS_RANK, daysUntil } from "./domain";
+import { loadWorkbookData, type WorkbookCaseInfo } from "./workbook-data";
 import type {
   Attachment,
   CompanyContract,
@@ -25,6 +26,9 @@ import type {
   ShipperPattern,
   User,
 } from "./types";
+
+const workbook = loadWorkbookData(initialData.localStaff);
+const db = { ...initialData, ...workbook };
 
 /* ───────────── 반환 타입 ───────────── */
 
@@ -47,13 +51,14 @@ export interface MailWithAttachments extends Mail {
 export interface HomeTask {
   id: string;
   title: string;
-  dueDate: string;
-  daysLeft: number;
+  dueDate: string | null;
+  daysLeft: number | null;
   case: CaseSummary;
 }
 
 export interface HomeData {
   user: User;
+  imported: boolean;
   receivedHandover: { fromName: string; shipperSummary: string; approvedAt: string } | null;
   tasks: HomeTask[];
   /** 오늘 움직인 건 — 확인 필요가 먼저 */
@@ -69,6 +74,7 @@ export interface CaseDetail {
   attachments: Attachment[];
   offMailInfos: OffMailInfo[];
   extractedItems: ExtractedItem[];
+  workbook: WorkbookCaseInfo | null;
 }
 
 export interface EvidenceItem extends ExtractedItem {
@@ -80,6 +86,7 @@ export interface CaseEvidence {
   items: EvidenceItem[];
   /** 이 메일과 연결된 검토 항목(있으면 "연결 수정"이 그 항목으로 감) */
   reviewItemIdByMail: Record<string, string>;
+  workbook: WorkbookCaseInfo | null;
 }
 
 export interface ShipperSummary extends Shipper {
@@ -132,6 +139,7 @@ const byAsc = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function userName(id: string | null): string | null {
   if (!id) return null;
+  if (id === db.localStaff.id) return db.localStaff.name;
   return db.users.find((u) => u.id === id)?.name ?? null;
 }
 
@@ -178,7 +186,7 @@ const stageIndex = (c: Case) => STAGE_ORDER.indexOf(c.stage);
 /* ───────────── 사용자 · 회사 ───────────── */
 
 export async function getCurrentUser(): Promise<User> {
-  return clone(db.users.find((u) => u.id === db.CURRENT_USER_ID)!);
+  return clone(db.users.find((u) => u.id === db.CURRENT_USER_ID) ?? db.localStaff);
 }
 
 export async function getUsers(): Promise<User[]> {
@@ -208,12 +216,12 @@ export async function getHome(): Promise<HomeData> {
 
   const tasks = db.caseTasks
     .filter((t) => t.ownerId === user.id && !t.done)
-    .sort((a, b) => byAsc(a.dueDate, b.dueDate))
+    .sort((a, b) => byAsc(a.dueDate ?? "9999-12-31", b.dueDate ?? "9999-12-31"))
     .map((t) => ({
       id: t.id,
       title: t.title,
       dueDate: t.dueDate,
-      daysLeft: daysUntil(t.dueDate),
+      daysLeft: t.dueDate ? daysUntil(t.dueDate) : null,
       case: summarize(findCase(t.caseId)!),
     }));
 
@@ -222,7 +230,7 @@ export async function getHome(): Promise<HomeData> {
     .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || byDesc(a.latestChange!.at, b.latestChange!.at))
     .map(summarize);
 
-  return { user, receivedHandover, tasks, movedCases };
+  return { user, imported: Boolean(workbook), receivedHandover, tasks, movedCases };
 }
 
 /* ───────────── 업무 건 (W-04 / W-05 / W-07) ───────────── */
@@ -250,11 +258,12 @@ export async function getCase(idOrCode: string): Promise<CaseDetail | null> {
   return {
     case: summarize(c),
     shipper: clone(findShipper(c.shipperId)),
-    owner: clone(db.users.find((u) => u.id === c.ownerId)!),
+    owner: clone(db.users.find((u) => u.id === c.ownerId) ?? db.localStaff),
     events: clone(db.caseEvents.filter((e) => e.caseId === c.id)).sort((a, b) => byAsc(a.at, b.at)),
     attachments: clone(attachments),
     offMailInfos: clone(db.offMailInfos.filter((o) => o.caseId === c.id)).sort((a, b) => byDesc(a.confirmedAt, b.confirmedAt)),
     extractedItems: clone(db.extractedItems.filter((x) => x.caseId === c.id)),
+    workbook: workbook?.details.get(c.id) ?? null,
   };
 }
 
@@ -267,7 +276,7 @@ export async function getCaseEvidence(idOrCode: string): Promise<CaseEvidence | 
     .map((x) => ({ ...clone(x), mail: withAttachments(db.mails.find((m) => m.id === x.evidence.mailId)!) }));
   const reviewItemIdByMail: Record<string, string> = {};
   for (const r of db.reviewItems) reviewItemIdByMail[r.mailId] = r.id;
-  return { case: summarize(c), items, reviewItemIdByMail };
+  return { case: summarize(c), items, reviewItemIdByMail, workbook: workbook?.details.get(c.id) ?? null };
 }
 
 /* ───────────── 화주 (W-02 / W-03) ───────────── */
@@ -317,7 +326,7 @@ export async function getShipper(id: string): Promise<ShipperDetail | null> {
     db.shipperChanges.filter((ch) => ch.shipperId === id && ch.status === "needs_check").length;
   return {
     shipper: clone(shipper),
-    owner: clone(db.users.find((u) => u.id === shipper.ownerId)!),
+    owner: clone(db.users.find((u) => u.id === shipper.ownerId) ?? db.localStaff),
     activeCases,
     doneCaseCount: all.filter((c) => c.status === "done").length,
     attentionCount,
@@ -499,6 +508,7 @@ export interface HandoverShipperPreview {
   pending: HandoverPendingItem[];
   notes: { id: string; title: string; sub: string; done: boolean }[];
   mails: { id: string; subject: string; receivedAt: string; evidence: EvidenceRef | null }[];
+  workbookCases: { id: string; code: string | null }[];
 }
 
 const TRADE_LABEL: Record<Shipper["tradeType"], string> = {
@@ -510,9 +520,11 @@ const TRADE_LABEL: Record<Shipper["tradeType"], string> = {
 };
 
 function draftPendingItems(cases: HandoverShipperPreview["cases"]): HandoverPendingItem[] {
-  return cases.filter((c) => c.status === "needs_check").flatMap((c) => {
+  return cases.flatMap((c) => {
     const tasks = db.caseTasks.filter((t) => t.caseId === c.id);
-    const items = tasks.length > 0 ? tasks : [{ id: `pending-${c.id}`, title: c.remaining, dueDate: c.dueDate, done: false }];
+    const items = tasks.length > 0 ? tasks : c.status === "needs_check"
+      ? [{ id: `pending-${c.id}`, title: c.remaining, dueDate: c.dueDate, done: false }]
+      : [];
     return items.map(({ id, title, dueDate, done }) => ({
       id, title, dueDate, done, kind: "pending", origin: "auto",
       caseId: c.id, caseCode: c.code, shipperId: c.shipperId, shipperName: c.shipperName,
@@ -583,6 +595,7 @@ export async function getHandoverPreview(
         pending,
         notes,
         mails,
+        workbookCases: cases.filter((c) => workbook?.details.has(c.id)).map(({ id, code }) => ({ id, code })),
       };
     });
 }
@@ -626,7 +639,7 @@ export async function getMembers(): Promise<Member[]> {
 /* ───────────── 대표 화면 (R-01 ~ R-12) ───────────── */
 
 export async function getOwnerUser(): Promise<User> {
-  return clone(db.users.find((u) => u.id === db.OWNER_USER_ID)!);
+  return clone(db.localOwner);
 }
 
 const activeOf = (shipperId: string) => db.cases.filter((c) => c.shipperId === shipperId && c.status !== "done");
@@ -778,7 +791,8 @@ export async function getOwnersWithShippers(): Promise<{ id: string; name: strin
     .filter((u) => u.shipperCount > 0);
 }
 
-export async function getContract(): Promise<CompanyContract & { mailboxCount: number; retentionYears: number }> {
+export async function getContract(): Promise<(CompanyContract & { mailboxCount: number; retentionYears: number }) | null> {
+  if (!db.companyContract) return null;
   return {
     ...clone(db.companyContract),
     mailboxCount: db.companyMailboxes.filter((m) => m.allowed).length,

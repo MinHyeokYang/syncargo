@@ -259,7 +259,7 @@ export function CaseList({
             <span className="text-base text-faint">›</span> 행 전체를 누르면 건 상세
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="font-semibold text-primary underline underline-offset-2">A전자</span> 밑줄 친 화주 이름을 누르면 화주 카드
+            <span className="font-semibold text-primary underline underline-offset-2">화주 이름</span>을 누르면 화주 카드
           </span>
         </div>
       </Card>

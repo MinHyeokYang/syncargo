@@ -9,6 +9,15 @@ const num = (n: number) => n.toLocaleString("ko-KR");
 /** R-12 관리 · 계약·사용량: 처리량을 막대로 · '만들지 않는 것' 원칙을 카드로 남김 */
 export default async function AdminUsagePage() {
   const c = await getContract();
+  if (!c) {
+    return (
+      <Page owner crumbs={[{ label: "관리자 모드" }, { label: "계약·사용량" }]}>
+        <AdminNotice />
+        <PageTitle title="계약·사용량" />
+        <Card className="text-sm text-muted-foreground">등록된 계약이 없어요.</Card>
+      </Page>
+    );
+  }
   const pct = Math.round((c.usedThisMonth / c.monthlyQuota) * 100);
   return (
     <Page owner crumbs={[{ label: "관리자 모드" }, { label: "계약·사용량" }]}>

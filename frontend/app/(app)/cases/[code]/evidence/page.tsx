@@ -11,6 +11,7 @@ import { formatDateTime, formatMD } from "@/lib/date";
 import { NO_CODE_LABEL } from "@/lib/labels";
 import { caseHref, evidenceHref, parseEvidenceFrom, reviewHref, shipperHref } from "@/lib/links";
 import { EditedValueNote, ValueEditButton } from "@/components/app/value-edit";
+import { WorkbookEvidence } from "./workbook-evidence";
 
 /** W-07 원문 보기: 추출된 항목 ↔ 근거 문장이 강조된 원문 메일 */
 export default async function EvidencePage({
@@ -41,7 +42,7 @@ export default async function EvidencePage({
       crumbs={[
         { label: "업무 건", href: "/cases" },
         { label: codeLabel, href: caseHref(c) },
-        { label: "원문 보기" },
+        { label: data.workbook ? "근거 자료" : "원문 보기" },
       ]}
     >
       <div className="flex items-center gap-3">
@@ -51,6 +52,7 @@ export default async function EvidencePage({
         <p className="text-[13px] text-muted-foreground">{back.label}에서 왔어요 · 누르면 들어오기 전 화면으로 돌아가요</p>
       </div>
 
+      {data.workbook ? <WorkbookEvidence data={data} reference={itemParam} /> : (
       <div className="flex items-start gap-5">
         <Card className="flex w-[420px] shrink-0 flex-col gap-2">
           <CardHeader title="추출된 항목" description="항목마다 근거 메일이 연결돼 있어요" />
@@ -142,6 +144,7 @@ export default async function EvidencePage({
           </Card>
         )}
       </div>
+      )}
     </Page>
   );
 }

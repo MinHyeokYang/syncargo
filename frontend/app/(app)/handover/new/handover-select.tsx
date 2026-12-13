@@ -100,7 +100,11 @@ export function HandoverSelect({
           </div>
           <div>
             <span className={label}>받는 사람</span>
-            <Dropdown aria-label="받는 사람" value={to} onChange={setTo} options={receivers.map((r) => ({ value: r.id, label: r.name }))} />
+            {receivers.length > 0 ? (
+              <Dropdown aria-label="받는 사람" value={to} onChange={setTo} options={receivers.map((r) => ({ value: r.id, label: r.name }))} />
+            ) : (
+              <p className="text-sm text-muted-foreground">등록된 인계 대상이 없어요.</p>
+            )}
           </div>
           <div>
             <span className={label}>사유</span>
@@ -205,7 +209,7 @@ export function HandoverSelect({
             화주 {selectedIds.length}곳 · 건 {selectedCases.length}개
           </span>
         </div>
-        {selectedIds.length > 0 && to ? (
+        {selectedIds.length > 0 ? (
           <Button asChild>
             <Link href={href}>인계 미리보기 만들기 →</Link>
           </Button>

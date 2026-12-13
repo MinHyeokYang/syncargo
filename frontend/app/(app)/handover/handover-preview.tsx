@@ -15,7 +15,7 @@ import type { HandoverReason } from "@syncargo/backend/types";
 import { useDemoState } from "@/lib/demo-state";
 import { formatMD, formatMMDD, formatPeriod } from "@/lib/date";
 import { HANDOVER_REASON_LABEL, HANDOVER_STATUS_LABEL } from "@/lib/labels";
-import { caseHref, evidenceRefHref, handoverEditHref, handoverHref, shipperHref, type HandoverDraft } from "@/lib/links";
+import { caseHref, evidenceHref, evidenceRefHref, handoverEditHref, handoverHref, shipperHref, type HandoverDraft } from "@/lib/links";
 import { HandoverPendingList } from "./handover-pending-list";
 
 export type PreviewMode =
@@ -270,8 +270,13 @@ export function HandoverPreview({
         </div>
 
         <Card className="flex w-[300px] shrink-0 flex-col gap-1">
-          <CardHeader title={`근거 메일 · ${active.shipper.name}`} />
-          {active.mails.length === 0 && <p className="py-3 text-sm text-muted-foreground">연결된 메일이 없어요.</p>}
+          <CardHeader title={`${active.workbookCases.length ? "가져온 근거" : "근거 메일"} · ${active.shipper.name}`} />
+          {active.workbookCases.map((c) => (
+            <Link key={c.id} href={evidenceHref(c)} className="border-b border-divider py-3 text-sm font-semibold text-primary hover:underline">
+              {c.code ?? c.id} 근거 위치 보기 →
+            </Link>
+          ))}
+          {active.mails.length === 0 && active.workbookCases.length === 0 && <p className="py-3 text-sm text-muted-foreground">연결된 메일이 없어요.</p>}
           {active.mails.map((m) => {
             const href = evidenceRefHref(m.evidence);
             const body = (

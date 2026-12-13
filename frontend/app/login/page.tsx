@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
-/** W-00 로그인 — 데모: 버튼을 누르면 김대리(실무자)로 홈에 들어간다. 실제 Azure 로그인은 Supabase Auth 연동 때 교체. */
+/** W-00 로그인. 인증 연결 전에는 역할별 화면을 열어 볼 수 있다. */
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-page px-4">
@@ -54,9 +54,7 @@ export default function LoginPage() {
           메일은 읽기만 합니다. 보내거나 지우지 않습니다.
         </p>
         <p className="-mt-3 text-center text-xs text-faint">
-          데모 버전 · 실제 로그인 없이 김대리(실무자) 화면으로 들어갑니다
-          <br />
-          위 역할 카드에서 ‘대표’를 누르면 정대표 화면으로 들어가요
+          현재는 역할별 화면을 둘러볼 수 있어요. 회사 계정 연결은 준비 중입니다.
         </p>
       </div>
     </main>

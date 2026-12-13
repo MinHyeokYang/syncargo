@@ -13,16 +13,17 @@ import { ReviewCard } from "./review-widgets";
 
 /** W-01 홈 (리디자인 v2): 처리해야 할 일이 맨 위, 급함(D-2 이내) / 이번 주로 나눠 급한 순 */
 export default async function HomePage() {
-  const { user, receivedHandover, tasks, movedCases } = await getHome();
-  const urgent = tasks.filter((t) => t.daysLeft <= 2);
-  const later = tasks.filter((t) => t.daysLeft > 2);
+  const { user, imported, receivedHandover, tasks, movedCases } = await getHome();
+  const urgent = tasks.filter((t) => t.daysLeft !== null && t.daysLeft <= 2);
+  const later = tasks.filter((t) => t.daysLeft !== null && t.daysLeft > 2);
+  const undated = tasks.filter((t) => t.dueDate === null);
 
   return (
     <Page crumbs={[{ label: "홈" }]}>
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-muted-foreground">{formatKoreanDate(TODAY)} · 오늘 할 일</p>
+        <p className="text-sm font-medium text-muted-foreground">{imported ? "가져온 업무 자료" : `${formatKoreanDate(TODAY)} · 오늘 할 일`}</p>
         <h1 className="text-[26px] font-bold text-foreground">
-          {user.name}님, 오늘 처리해야 할 일이 {tasks.length}건 있어요
+          {user.name}님, {imported ? "확인할 일이" : "오늘 처리해야 할 일이"} {tasks.length}건 있어요
         </h1>
       </div>
 
@@ -42,14 +43,16 @@ export default async function HomePage() {
             }
           />
           {tasks.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">처리해야 할 일이 없어요.</p>}
-          {urgent.length > 0 && <TaskGroup label="급함 · D-2 이내" urgent />}
+          {urgent.length > 0 && <TaskGroup label={imported ? "기한이 기록된 일" : "급함 · D-2 이내"} urgent />}
           {urgent.map((t) => (
-            <TaskRow key={t.id} task={t} urgent />
+            <TaskRow key={t.id} task={t} imported={imported} urgent />
           ))}
           {later.length > 0 && <TaskGroup label="이번 주" />}
           {later.map((t) => (
-            <TaskRow key={t.id} task={t} />
+            <TaskRow key={t.id} task={t} imported={imported} />
           ))}
+          {undated.length > 0 && <TaskGroup label="기한 미확인" />}
+          {undated.map((t) => <TaskRow key={t.id} task={t} imported={imported} />)}
         </Card>
 
         <div className="flex w-[380px] shrink-0 flex-col gap-5">
@@ -80,8 +83,8 @@ export default async function HomePage() {
 
       <Card className="flex flex-col gap-3">
         <CardHeader
-          title="오늘 움직인 건"
-          description="메일에서 바뀐 내용이 있는 건 · 확인 필요가 먼저 보여요"
+          title={imported ? "최근 변경 기록" : "오늘 움직인 건"}
+          description={imported ? "가져온 자료에 기록된 변경 사항" : "메일에서 바뀐 내용이 있는 건 · 확인 필요가 먼저 보여요"}
           action={
             <Link href="/cases" className="text-sm font-semibold text-primary hover:underline">
               전체 보기 →
@@ -144,7 +147,7 @@ function TaskGroup({ label, urgent }: { label: string; urgent?: boolean }) {
   );
 }
 
-function TaskRow({ task: t, urgent }: { task: HomeTask; urgent?: boolean }) {
+function TaskRow({ task: t, imported, urgent }: { task: HomeTask; imported: boolean; urgent?: boolean }) {
   return (
     <Link
       href={caseHref(t.case)}
@@ -159,12 +162,12 @@ function TaskRow({ task: t, urgent }: { task: HomeTask; urgent?: boolean }) {
           urgent ? "bg-danger-soft text-danger" : "bg-neutral-soft text-neutral",
         )}
       >
-        {ddayLabel(t.dueDate)}
+        {t.dueDate ? (imported ? formatMD(t.dueDate) : ddayLabel(t.dueDate)) : "—"}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-base font-bold text-foreground">{t.title}</span>
         <span className="text-[13px] text-muted-foreground">
-          {t.case.shipperName} · {t.case.code ?? NO_CODE_LABEL} · {formatMDW(t.dueDate)}
+          {t.case.shipperName} · {t.case.code ?? NO_CODE_LABEL} · {t.dueDate ? formatMDW(t.dueDate) : "기한 미확인"}
         </span>
       </span>
       <span className="text-[13px] font-semibold text-primary group-hover:underline">건 상세 →</span>

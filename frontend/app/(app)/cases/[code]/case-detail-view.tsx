@@ -30,9 +30,12 @@ export function CaseDetailView({
   itemIdByMail: Record<string, string>;
   userId: string;
 }) {
-  const { case: c, events, attachments } = detail;
+  const { case: c, events, attachments, workbook } = detail;
   const { savedOffMail, openReviews } = useDemoState();
   const [dialog, setDialog] = useState<{ open: boolean; editing: OffMailInfo | null }>({ open: false, editing: null });
+  const [asOf, setAsOf] = useState("");
+  const snapshot = workbook?.snapshots.find((entry) => entry.at === asOf);
+  const status = snapshot?.status ?? c.status;
 
   // 메일 밖 정보: 서버 값 + 이번 세션에서 입력·수정한 값
   const offMail = [
@@ -44,7 +47,7 @@ export function CaseDetailView({
   const openReviewIds = new Set(openReviews.map((r) => r.id));
   const caseLabel = c.code ?? `${c.shipperName} ${CASE_KIND_LABEL[c.kind]}`;
   const stageNo = STAGES.findIndex((s) => s.key === c.stage) + 1;
-  const deadline = c.nextDeadline;
+  const deadline = snapshot ? null : c.nextDeadline;
   const urgent = deadline ? daysUntil(deadline.date) <= 2 : false;
 
   const edit = (o: OffMailInfo) => setDialog({ open: true, editing: o });
@@ -68,6 +71,8 @@ export function CaseDetailView({
       );
     } else if (off) {
       action = editButton(off);
+    } else if (e.workbookRef) {
+      action = <Link href={evidenceHref(c, e.workbookRef)} className="text-[13px] font-semibold text-primary hover:underline">근거 위치 ↗</Link>;
     } else if (e.extractedItemId) {
       action = (
         <Link href={evidenceHref(c, e.extractedItemId)} className="text-[13px] font-semibold text-primary hover:underline">
@@ -79,8 +84,9 @@ export function CaseDetailView({
       id: e.id,
       at: e.at,
       kind: e.kind,
+      label: e.sourceLabel,
       title: off ? offMailTitle(off) : e.title,
-      meta: `${formatMD(e.at)} · ${off ? `${OFF_MAIL_SOURCE_LABEL[off.source]} · 직접 입력` : e.actorLabel}`,
+      meta: `${formatMD(e.at)}${e.workbookRef && e.at.length > 10 ? " " + e.at.slice(11, 16) : ""} · ${off ? `${OFF_MAIL_SOURCE_LABEL[off.source]} · 직접 입력` : e.actorLabel}`,
       action,
     };
   });
@@ -124,53 +130,90 @@ export function CaseDetailView({
           <Link href={shipperHref(c.shipperId)} className="text-base font-semibold text-primary hover:underline">
             {c.shipperName} ↗
           </Link>
-          <StatusPill status={c.status} />
+          <StatusPill status={status} />
         </div>
         <div className="flex gap-2">
           <Button variant="outline" asChild>
-            <Link href={evidenceHref(c)}>원문 보기</Link>
+            <Link href={evidenceHref(c)}>{workbook ? "근거 자료 보기" : "원문 보기"}</Link>
           </Button>
           <Button onClick={() => setDialog({ open: true, editing: null })}>+ 메일 밖 정보 입력</Button>
         </div>
       </div>
 
+      {workbook && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>가져온 업무 자료 · 기준 {(snapshot?.at ?? workbook.asOf).slice(0, 10)} {(snapshot?.at ?? workbook.asOf).slice(11, 16)}</span>
+          {workbook.snapshots.length > 0 && (
+            <select
+              aria-label="자료 기준 시점"
+              value={asOf}
+              onChange={(event) => setAsOf(event.target.value)}
+              className="rounded-lg border border-field-border bg-card px-3 py-2 text-foreground"
+            >
+              <option value="">최신 정리</option>
+              {workbook.snapshots.map((entry) => <option key={entry.at} value={entry.at}>{entry.day} {entry.time}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
       {/* 현재 상황 → 필요한 것 → 다음 행동 순서로 읽히게 */}
       <div className="flex items-stretch gap-2">
-        <FlowTile no={1} label="현재 상황" value={c.stateSummary} sub={c.stateNote} />
+        <FlowTile no={1} label="현재 상황" value={snapshot?.summary ?? c.stateSummary} sub={snapshot ? snapshot.dateNote ?? "—" : c.stateNote} />
         <FlowArrow />
         <FlowTile
           no={2}
           label="필요한 것"
-          value={c.need?.title ?? "지금 필요한 것 없음"}
-          sub={c.need?.note ?? "—"}
-          tone={c.status === "needs_check" ? "red" : "white"}
+          value={(snapshot ? snapshot.need : c.need?.title) ?? "지금 필요한 것 없음"}
+          sub={snapshot ? "—" : c.need?.note || "—"}
+          tone={status === "needs_check" ? "red" : "white"}
         />
         <FlowArrow />
         <FlowTile
           no={3}
           label="다음 행동"
-          value={c.nextAction ?? "—"}
-          sub={[`담당 ${c.ownerName}`, deadline ? `${deadlineDetail(deadline)} 전` : null].filter(Boolean).join(" · ")}
+          value={(snapshot ? snapshot.nextAction : c.nextAction) ?? "—"}
+          sub={[`담당 ${c.ownerName}`, deadline ? `${deadlineDetail(deadline)} 전` : workbook ? "기한 미확인" : null].filter(Boolean).join(" · ")}
           tone="blue"
         />
       </div>
 
-      <Card className="flex flex-col gap-[18px]">
+      {!snapshot && <Card className="flex flex-col gap-[18px]">
         <CardHeader
           title="진행 단계"
           description={`${TRADE_TYPE_LABEL[c.tradeType]} · ${c.route} · 5단계 중 ${stageNo}단계`}
         />
         <ProgressSteps stage={c.stage} alert={c.status === "needs_check"} done={c.status === "done"} />
-      </Card>
+      </Card>}
 
       <div className="flex items-start gap-5">
         <Card className="flex min-w-0 flex-1 flex-col gap-1">
-          <CardHeader title="변경 타임라인" description="메일과 직접 입력에서 모은 변화 · 오래된 순" />
-          <Timeline entries={entries} />
+          <CardHeader title="변경 타임라인" description={workbook ? "엑셀에 정리된 변경 기록 · 오래된 순" : "메일과 직접 입력에서 모은 변화 · 오래된 순"} />
+          <Timeline entries={snapshot ? entries.filter((entry) =>
+            entry.at.length === 10 ? entry.at < snapshot.day : entry.at <= snapshot.at
+          ) : entries} />
         </Card>
 
         <div className="flex w-[400px] shrink-0 flex-col gap-5">
-          <Card className="flex flex-col gap-2">
+          {workbook && !snapshot && (
+            <>
+              <Card className="flex flex-col gap-2">
+                <CardHeader title="확인할 일" count={workbook.checks.length} />
+                {workbook.checks.map((check, index) => (
+                  <ListItem key={index} title={check.text} subtitle={[check.category, check.dateNote, check.refs].filter(Boolean).join(" · ")} />
+                ))}
+              </Card>
+              <Card className="flex flex-col gap-2">
+                <CardHeader title="서류·첨부 기록" count={workbook.documents.length} />
+                {workbook.documents.map((doc) => (
+                  <ListItem key={doc.ref} title={doc.label} subtitle={[doc.assessment, doc.ref].filter(Boolean).join(" · ")}
+                    action={<Link className="text-sm font-semibold text-primary hover:underline" href={evidenceHref(c, doc.ref)}>근거 위치 ↗</Link>}
+                  />
+                ))}
+              </Card>
+            </>
+          )}
+          {!workbook && <Card className="flex flex-col gap-2">
             <CardHeader title="첨부" count={attachments.length} />
             {attachments.length === 0 && <p className="py-3 text-sm text-muted-foreground">첨부가 없어요.</p>}
             {attachments.map((a) => (
@@ -192,9 +235,9 @@ export function CaseDetailView({
                 </Link>
               </div>
             ))}
-          </Card>
+          </Card>}
 
-          <Card className="flex flex-col gap-1">
+          {!snapshot && <Card className="flex flex-col gap-1">
             <CardHeader
               title="메일 밖 정보"
               description="메일에 없는 정보 · 출처와 함께"
@@ -217,7 +260,7 @@ export function CaseDetailView({
                 }
               />
             ))}
-          </Card>
+          </Card>}
         </div>
       </div>
 

@@ -239,7 +239,7 @@ export interface CaseTask {
   caseId: ID;
   ownerId: ID;
   title: string;
-  dueDate: DateString;
+  dueDate: DateString | null;
   done: boolean;
 }
 
@@ -349,6 +349,8 @@ export interface CaseEvent {
   extractedItemId: ID | null;
   offMailInfoId: ID | null;
   reviewItemId: ID | null;
+  sourceLabel?: string;
+  workbookRef?: string;
 }
 
 export type OffMailSource = "carrier_site" | "phone" | "messenger" | "other";
