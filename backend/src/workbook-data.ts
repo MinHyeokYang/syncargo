@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Case, CaseEvent, CaseEventKind, CaseStatus, CaseTask, Shipper, TradeType, User } from "./types";
@@ -12,6 +13,9 @@ type CaseFields = {
   nextAction?: string | null;
   dateNote?: string | null;
   refs?: string | null;
+  statusEvidence?: string | null;
+  needEvidence?: string | null;
+  nextEvidence?: string | null;
   source?: string | null;
 };
 
@@ -29,6 +33,7 @@ export type WorkbookCheck = {
   ownerRole?: string | null;
   dateNote?: string | null;
   refs?: string | null;
+  reviewRequired?: "필요" | "불필요" | "미분류" | null;
 };
 
 export type WorkbookFact = {
@@ -82,25 +87,24 @@ type WorkbookInput = {
   sources: WorkbookSource[];
 };
 
-type Decision = "status" | "need" | "next";
 type ReferenceSelection = { ref: string; label?: string };
-type EvidenceSelections = Partial<Record<Decision, ReferenceSelection[]>>;
-type EvidenceOverrides = Record<string, Record<string, EvidenceSelections>>;
 
 export type WorkbookEvidenceRef = { ref: string; label: string; location: string | null };
-type DecisionEvidence = Record<Decision, { related: boolean; refs: WorkbookEvidenceRef[] }>;
+type DecisionEvidence = { status: WorkbookEvidenceRef[]; need: WorkbookEvidenceRef[]; next: WorkbookEvidenceRef[]; common: WorkbookEvidenceRef[] };
 export type WorkbookSnapshot = Omit<CaseFields, "status"> & { at: string; status: CaseStatus; evidence: DecisionEvidence };
+export type WorkbookReviewItem = { id: string; text: string; refs: WorkbookEvidenceRef[] };
 export type WorkbookReviewGroup = {
   code: string;
   shipper: string;
-  items: { text: string; refs: WorkbookEvidenceRef[] }[];
+  items: WorkbookReviewItem[];
 };
+type WorkbookCaseCheck = WorkbookCheck & { reviewId?: string; review?: { revisedText: string | null } };
 export type WorkbookCaseInfo = {
   asOf: string;
   source?: string | null;
   evidence: DecisionEvidence;
   snapshots: WorkbookSnapshot[];
-  checks: WorkbookCheck[];
+  checks: WorkbookCaseCheck[];
   facts: WorkbookFact[];
   events: WorkbookEvent[];
   documents: WorkbookDocument[];
@@ -116,10 +120,18 @@ const STAGES: Record<string, Case["stage"]> = {
 const EVENT_KINDS: Record<string, CaseEventKind> = {
   "요청": "request", "승인·확인": "confirm", "확인 필요": "issue",
 };
-const REVIEW_CUE = /불일치|충돌|상충|차이|미확인|확인 불가|미확보|단정할 수 없|명시되지 않/;
-
 function referenceCodes(text?: string | null): string[] {
   return [...new Set(text?.match(/\b[ED]\d+\b/g) ?? [])];
+}
+
+function cardReferenceSelections(text?: string | null): ReferenceSelection[] {
+  const selections = new Map<string, ReferenceSelection>();
+  for (const line of text?.split(/\r?\n/) ?? []) {
+    const labeled = /^([ED]\d+)\s*\|\s*(.+)$/.exec(line.trim());
+    if (labeled) selections.set(labeled[1], { ref: labeled[1], label: labeled[2] });
+    else for (const ref of referenceCodes(line)) if (!selections.has(ref)) selections.set(ref, { ref });
+  }
+  return [...selections.values()];
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -148,23 +160,16 @@ function groupByCode<T extends { code: string }>(rows: T[]) {
   return groups;
 }
 
-function readWorkbook(): { data: WorkbookInput; overrides: EvidenceOverrides } | null {
+function readWorkbook(): { data: WorkbookInput; folder: string } | null {
   // The imported data may contain business information. Serve it only in the local dev app.
   if (process.env.NODE_ENV !== "development") return null;
-  for (const folder of [process.cwd(), resolve(process.cwd(), "..")]) {
+  for (const root of [process.cwd(), resolve(process.cwd(), "..")]) {
     try {
-      const path = resolve(folder, ".syncargo-import", "workbook.json");
+      const folder = resolve(root, ".syncargo-import");
+      const path = resolve(folder, "workbook.json");
       const data = JSON.parse(readFileSync(path, "utf8")) as WorkbookInput;
       if (data.version !== 1) throw new Error("Unsupported SynCargo workbook import version");
-      const overrides = (() => {
-        try {
-          return JSON.parse(readFileSync(resolve(folder, ".syncargo-import", "field-evidence.json"), "utf8")) as EvidenceOverrides;
-        } catch (error) {
-          if (!isMissingFile(error)) throw error;
-          return {};
-        }
-      })();
-      return { data, overrides };
+      return { data, folder };
     } catch (error) {
       if (!isMissingFile(error)) throw error;
     }
@@ -175,7 +180,7 @@ function readWorkbook(): { data: WorkbookInput; overrides: EvidenceOverrides } |
 export function loadWorkbookData(owner: User) {
   const loaded = readWorkbook();
   if (!loaded) return null;
-  const { data: input, overrides } = loaded;
+  const { data: input, folder } = loaded;
 
   const details = new Map<string, WorkbookCaseInfo>();
   const shippers: Shipper[] = [];
@@ -209,23 +214,24 @@ export function loadWorkbookData(owner: User) {
       return item ? [{ ...item, label: label ?? item.label }] : [];
     });
     const fromIds = (refs?: string | null) => referenceCodes(refs).map((ref) => ({ ref }));
-    const decisionEvidence = (fields: CaseFields, key: string): DecisionEvidence => {
-      const common = resolveRefs(fromIds(fields.refs));
-      const allowed = new Set(common.map((item) => item.ref));
-      const selections = overrides[id]?.[key];
-      const choice = (field: Decision) => {
-        const exact = resolveRefs((selections?.[field] ?? []).filter(({ ref }) => allowed.has(ref)));
-        return exact.length ? { related: false, refs: exact } : { related: true, refs: common };
-      };
-      return { status: choice("status"), need: choice("need"), next: choice("next") };
-    };
+    const decisionEvidence = (fields: CaseFields): DecisionEvidence => ({
+      status: resolveRefs(cardReferenceSelections(fields.statusEvidence)),
+      need: resolveRefs(cardReferenceSelections(fields.needEvidence)),
+      next: resolveRefs(cardReferenceSelections(fields.nextEvidence)),
+      common: resolveRefs(fromIds(fields.refs)),
+    });
+    const reviewIds = new Map<WorkbookCheck, string>();
     if (status !== "done") {
-      const items = relatedChecks.flatMap((check) => {
-        if (check.category !== "검토 포인트" || !REVIEW_CUE.test(check.text)) return [];
+      const items = new Map<string, WorkbookReviewItem>();
+      for (const check of relatedChecks) {
+        if (check.reviewRequired !== "필요") continue;
         const refs = resolveRefs(fromIds(check.refs));
-        return refs.length > 0 ? [{ text: check.text, refs }] : [];
-      });
-      if (items.length) reviews.push({ code: id, shipper: row.shipper, items });
+        if (!refs.length) continue;
+        const key = createHash("sha256").update(JSON.stringify([id, asOf, check.text, refs.map((ref) => ref.ref).sort()])).digest("hex");
+        items.set(key, { id: key, text: check.text, refs });
+        reviewIds.set(check, key);
+      }
+      if (items.size) reviews.push({ code: id, shipper: row.shipper, items: [...items.values()] });
     }
     const datedEvents: CaseEvent[] = relatedEvents.flatMap((event) =>
       event.day ? [{
@@ -268,15 +274,15 @@ export function loadWorkbookData(owner: User) {
     }
     caseEvents.push(...datedEvents);
     details.set(id, {
-      asOf, source: row.source, evidence: decisionEvidence(row, `latest:${asOf}`),
+      asOf, source: row.source, evidence: decisionEvidence(row),
       snapshots: (snapshots.get(id) ?? []).map((snapshot) => {
         const snapshotAt = at(snapshot.day, snapshot.time);
         return {
           ...snapshot, status: STATUSES[snapshot.status] ?? status, at: snapshotAt,
-          evidence: decisionEvidence(snapshot, snapshotAt),
+          evidence: decisionEvidence(snapshot),
         };
       }),
-      checks: relatedChecks,
+      checks: relatedChecks.map((check) => ({ ...check, reviewId: reviewIds.get(check) })),
       facts: facts.get(id) ?? [],
       events: relatedEvents,
       documents: relatedDocs,
@@ -284,5 +290,5 @@ export function loadWorkbookData(owner: User) {
     });
   }
 
-  return { shippers, cases, caseTasks, caseEvents, details, reviews };
+  return { shippers, cases, caseTasks, caseEvents, details, reviews, folder };
 }

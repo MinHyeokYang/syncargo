@@ -6,6 +6,7 @@
 import * as initialData from "./mock";
 import { NO_CODE_LABEL, STAGE_ORDER, STATUS_RANK, daysUntil, todayInSeoul } from "./domain";
 import { loadWorkbookData, type WorkbookCaseInfo, type WorkbookReviewGroup } from "./workbook-data";
+import { readWorkbookReviewRecords, saveWorkbookReviewRecord, type WorkbookReviewRecord } from "./workbook-review-store";
 import type {
   Attachment,
   CompanyContract,
@@ -211,7 +212,7 @@ export async function getMailboxConnection(): Promise<MailboxConnection | null> 
 /* ───────────── 홈 (W-01) ───────────── */
 
 export async function getHome(): Promise<HomeData> {
-  const user = await getCurrentUser();
+  const [user, workbookReview] = await Promise.all([getCurrentUser(), getWorkbookReview()]);
   const today = todayInSeoul();
 
   const h = db.handovers.find((x) => x.toUserId === user.id && x.status === "approved");
@@ -247,7 +248,7 @@ export async function getHome(): Promise<HomeData> {
     (latest, c) => !latest || c.updatedAt > latest ? c.updatedAt : latest, null,
   ) ?? null;
   return {
-    user, imported: Boolean(workbook), workbookAsOf, workbookReviewCount: workbook?.reviews.length ?? 0,
+    user, imported: Boolean(workbook), workbookAsOf, workbookReviewCount: workbookReview.groups.length,
     receivedHandover, tasks, movedCases,
   };
 }
@@ -264,14 +265,35 @@ export async function getCases(): Promise<CaseSummary[]> {
   return [...active, ...done].map(summarize);
 }
 
-export async function getWorkbookReviewGroups(): Promise<WorkbookReviewGroup[]> {
-  return clone(workbook?.reviews ?? []);
+export async function getWorkbookReview(): Promise<{ groups: WorkbookReviewGroup[]; history: WorkbookReviewRecord[] }> {
+  if (!workbook) return { groups: [], history: [] };
+  const history = (await readWorkbookReviewRecords(workbook.folder)).sort((a, b) => byDesc(a.reviewedAt, b.reviewedAt));
+  const completed = new Set(history.map((record) => record.item.id));
+  const groups = workbook.reviews.map((group) => ({ ...group, items: group.items.filter((item) => !completed.has(item.id)) }));
+  return { groups: groups.filter((group) => group.items.length > 0), history };
+}
+
+export async function completeWorkbookReview(id: string, revisedText: string | null) {
+  if (!workbook) return "missing";
+  const group = workbook.reviews.find((entry) => entry.items.some((item) => item.id === id));
+  const item = group?.items.find((item) => item.id === id);
+  if (!group || !item) return "missing";
+  const user = await getCurrentUser();
+  if (findCase(group.code)?.ownerId !== user.id) return "missing";
+  if (revisedText !== null && (!revisedText || revisedText === item.text || revisedText.length > 3000)) return "invalid";
+  const saved = await saveWorkbookReviewRecord(workbook.folder, {
+    code: group.code, item, revisedText, reviewer: user.name, reviewedAt: new Date().toISOString(),
+  });
+  return saved ? "saved" : "duplicate";
 }
 
 /** id 또는 건 번호(SC-2611-014)로 조회 */
 export async function getCase(idOrCode: string): Promise<CaseDetail | null> {
   const c = findCase(idOrCode);
   if (!c) return null;
+  const workbookDetail = workbook?.details.get(c.id);
+  const results = workbookDetail && workbook ? await readWorkbookReviewRecords(workbook.folder) : [];
+  const reviewById = new Map(results.filter((record) => record.code === c.code).map((record) => [record.item.id, record]));
   const mailIds = new Set(db.mailCaseLinks.filter((l) => l.caseId === c.id).map((l) => l.mailId));
   const attachments = db.attachments
     .filter((a) => mailIds.has(a.mailId))
@@ -288,7 +310,13 @@ export async function getCase(idOrCode: string): Promise<CaseDetail | null> {
     attachments: clone(attachments),
     offMailInfos: clone(db.offMailInfos.filter((o) => o.caseId === c.id)).sort((a, b) => byDesc(a.confirmedAt, b.confirmedAt)),
     extractedItems: clone(db.extractedItems.filter((x) => x.caseId === c.id)),
-    workbook: workbook?.details.get(c.id) ?? null,
+    workbook: workbookDetail ? {
+      ...workbookDetail,
+      checks: workbookDetail.checks.map((check) => {
+        const result = check.reviewId ? reviewById.get(check.reviewId) : undefined;
+        return result ? { ...check, review: { revisedText: result.revisedText } } : check;
+      }),
+    } : null,
   };
 }
 

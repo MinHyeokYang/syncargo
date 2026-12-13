@@ -10,10 +10,11 @@ import { Pill } from "@/components/app/status-pill";
 import { EditedValueNote, ValueEditButton } from "@/components/app/value-edit";
 import type { CorrectionLogDetail, ReviewItemDetail } from "@syncargo/backend/data";
 import type { WorkbookReviewGroup } from "@syncargo/backend/workbook-data";
+import type { WorkbookReviewRecord } from "@syncargo/backend/workbook-review-store";
 import { useDemoState, type LocalCorrection } from "@/lib/demo-state";
 import { formatDateTime, formatMD, todayInSeoul, daysUntil } from "@/lib/date";
 import { EXTRACTED_FIELD_LABEL, NO_CODE_LABEL } from "@/lib/labels";
-import { caseHref, evidenceHref } from "@/lib/links";
+import { WorkbookReview, WorkbookReviewHistory } from "./workbook-review";
 
 export type ReviewTab = "links" | "unclassified" | "history" | "workbook";
 
@@ -34,6 +35,7 @@ type Props = {
   initialItemId: string | null;
   evidenceHrefByMail: Record<string, string | null>;
   workbookReviews: WorkbookReviewGroup[];
+  workbookHistory: WorkbookReviewRecord[];
 };
 
 export function ReviewView(props: Props) {
@@ -46,6 +48,7 @@ export function ReviewView(props: Props) {
 
   const [person, setPerson] = useState("all");
   const [period, setPeriod] = useState<"7d" | "today" | "all">("7d");
+  const reviewers = new Set([...props.users.map((user) => user.name), ...props.workbookHistory.map((record) => record.reviewer)]);
 
   const right =
     tab === "workbook" ? (
@@ -61,7 +64,7 @@ export function ReviewView(props: Props) {
           value={person}
           onChange={setPerson}
           className="w-[120px]"
-          options={[{ value: "all", label: "사람: 전체" }, ...props.users.map((u) => ({ value: u.name, label: `사람: ${u.name}` }))]}
+          options={[{ value: "all", label: "사람: 전체" }, ...[...reviewers].map((name) => ({ value: name, label: `사람: ${name}` }))]}
         />
         <Dropdown
           aria-label="기간"
@@ -94,43 +97,12 @@ export function ReviewView(props: Props) {
       {tab === "links" && <LinksTab {...props} open={links} />}
       {tab === "unclassified" && <UnclassifiedTab {...props} open={unclassified} />}
       {tab === "history" && (
-        <HistoryTab logs={props.logs} person={person} period={period} evidenceHrefByMail={props.evidenceHrefByMail} />
+        <>
+          <WorkbookReviewHistory records={props.workbookHistory.filter((record) => matchesHistoryFilters(record.reviewer, record.reviewedAt, person, period))} />
+          <HistoryTab logs={props.logs} person={person} period={period} evidenceHrefByMail={props.evidenceHrefByMail} />
+        </>
       )}
     </>
-  );
-}
-
-function WorkbookReview({ groups }: { groups: WorkbookReviewGroup[] }) {
-  return (
-    <div className="flex flex-col gap-4">
-      {groups.length === 0 && <Card className="text-sm text-muted-foreground">업무 검토 대상이 없어요.</Card>}
-      {groups.map((group) => {
-        const c = { id: group.code, code: group.code };
-        return (
-          <Card key={group.code} className="flex flex-col gap-2">
-            <CardHeader
-              title={`${group.code} · ${group.shipper}`}
-              count={group.items.length}
-              action={<Link className="text-sm font-semibold text-primary hover:underline" href={caseHref(c)}>업무 상세 →</Link>}
-            />
-            <ul className="divide-y divide-divider">
-              {group.items.map((item, index) => (
-                <li key={index} className="space-y-1 py-3 text-sm">
-                  <p>{item.text}</p>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1">
-                    {item.refs.map((ref) => (
-                      <Link key={ref.ref} href={evidenceHref(c, ref.ref, { kind: "review" })} className="text-xs font-semibold text-primary hover:underline">
-                        {ref.ref} · {ref.label}
-                      </Link>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        );
-      })}
-    </div>
   );
 }
 
@@ -561,6 +533,14 @@ function UnclassifiedDetail({
 
 /* ───────────── W-14 수정 이력 ───────────── */
 
+function matchesHistoryFilters(name: string, timestamp: string, person: string, period: "7d" | "today" | "all") {
+  if (person !== "all" && name !== person) return false;
+  if (period === "all") return true;
+  const day = timestamp.endsWith("Z") ? todayInSeoul(new Date(timestamp)) : timestamp.slice(0, 10);
+  const today = todayInSeoul();
+  return period === "today" ? day === today : -daysUntil(day, today) <= 7;
+}
+
 function HistoryTab({
   logs,
   person,
@@ -583,13 +563,7 @@ function HistoryTab({
       })),
       ...logs.map((l) => ({ ...l, local: false })),
     ];
-    return all.filter((l) => {
-      if (person !== "all" && l.correctedByName !== person) return false;
-      const ago = -daysUntil(l.correctedAt);
-      if (period === "today") return l.correctedAt.slice(0, 10) === todayInSeoul();
-      if (period === "7d") return ago <= 7;
-      return true;
-    });
+    return all.filter((log) => matchesHistoryFilters(log.correctedByName, log.correctedAt, person, period));
   }, [logs, localCorrections, person, period, evidenceHrefByMail]);
 
   return (

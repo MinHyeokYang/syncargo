@@ -9,7 +9,7 @@ import { ProgressSteps } from "@/components/app/progress-steps";
 import { StatusPill } from "@/components/app/status-pill";
 import { Timeline, type TimelineEntry } from "@/components/app/timeline";
 import type { CaseDetail } from "@syncargo/backend/data";
-import type { WorkbookCaseInfo } from "@syncargo/backend/workbook-data";
+import type { WorkbookEvidenceRef } from "@syncargo/backend/workbook-data";
 import { useDemoState } from "@/lib/demo-state";
 import { daysUntil, ddayLabel, formatMD, formatMDW } from "@/lib/date";
 import { CASE_KIND_LABEL, NO_CODE_LABEL, OFF_MAIL_SOURCE_LABEL, STAGES, TRADE_TYPE_LABEL } from "@/lib/labels";
@@ -40,6 +40,8 @@ export function CaseDetailView({
   const snapshot = workbook?.snapshots.find((entry) => entry.at === asOf);
   const from: EvidenceFrom | undefined = snapshot ? { kind: "snapshot", at: snapshot.at } : undefined;
   const evidence = snapshot?.evidence ?? workbook?.evidence;
+  const showCommonEvidence = evidence && evidence.common.length > 0 &&
+    [evidence.status, evidence.need, evidence.next].some((refs) => refs.length === 0);
   const status = snapshot?.status ?? c.status;
 
   // 메일 밖 정보: 서버 값 + 이번 세션에서 입력·수정한 값
@@ -168,7 +170,7 @@ export function CaseDetailView({
       <div className="flex items-stretch gap-2">
         <FlowTile no={1} label="현재 상황" value={snapshot?.summary ?? c.stateSummary}
           sub={workbook ? undefined : c.stateNote}
-          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.status} label="현재 상황의 근거" />}
+          evidence={evidence && <CardEvidence caseData={c} from={from} refs={evidence.status} label="현재 상황의 근거" />}
         />
         <FlowArrow />
         <FlowTile
@@ -177,7 +179,7 @@ export function CaseDetailView({
           value={(snapshot ? snapshot.need : c.need?.title) ?? "지금 필요한 것 없음"}
           sub={workbook ? undefined : c.need?.note || "—"}
           tone={status === "needs_check" ? "red" : "white"}
-          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.need} label="필요한 것의 근거" />}
+          evidence={evidence && <CardEvidence caseData={c} from={from} refs={evidence.need} label="필요한 것의 근거" />}
         />
         <FlowArrow />
         <FlowTile
@@ -186,9 +188,20 @@ export function CaseDetailView({
           value={(snapshot ? snapshot.nextAction : c.nextAction) ?? "—"}
           sub={[`담당 ${c.ownerName}`, timing, workbook && !snapshot ? deadline?.detail ?? (c.stateNote !== "기한 미확인" ? c.stateNote : null) : null].filter(Boolean).join(" · ")}
           tone="blue"
-          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.next} label="기한과 다음 행동의 근거" />}
+          evidence={evidence && <CardEvidence caseData={c} from={from} refs={evidence.next} label="기한과 다음 행동의 근거" />}
         />
       </div>
+
+      {showCommonEvidence && (
+        <Card className="flex flex-col gap-2">
+          <CardHeader title="업무 건 공통 근거" />
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            {evidence.common.map((item) => (
+              <Link key={item.ref} href={evidenceHref(c, item.ref, from)} className="text-primary hover:underline">{item.ref} · {item.label}</Link>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {!snapshot && <Card className="flex flex-col gap-[18px]">
         <CardHeader
@@ -212,7 +225,13 @@ export function CaseDetailView({
               <Card className="flex flex-col gap-2">
                 <CardHeader title="확인할 일" count={workbook.checks.length} />
                 {workbook.checks.map((check, index) => (
-                  <ListItem key={index} title={check.text} subtitle={[check.category, check.dateNote, check.refs].filter(Boolean).join(" · ")} />
+                  <ListItem key={index} title={check.review?.revisedText ?? check.text} subtitle={[check.category, check.dateNote, check.refs].filter(Boolean).join(" · ")}
+                    action={check.reviewId && (
+                      <Link className="shrink-0 text-xs font-semibold text-primary hover:underline" href={`${reviewHref(check.review ? "history" : "workbook")}#review-${check.reviewId}`}>
+                        {check.review ? (check.review.revisedText ? "수정 확정" : "검토 완료") : "검토 대기"}
+                      </Link>
+                    )}
+                  />
                 ))}
               </Card>
               <Card className="flex flex-col gap-2">
@@ -288,18 +307,18 @@ export function CaseDetailView({
   );
 }
 
-function CardEvidence({ caseData, from, group, label }: {
+function CardEvidence({ caseData, from, refs, label }: {
   caseData: CaseDetail["case"];
   from?: EvidenceFrom;
-  group: WorkbookCaseInfo["evidence"]["status"];
+  refs: WorkbookEvidenceRef[];
   label: string;
 }) {
   return (
     <div className="mt-1 space-y-1 border-t border-border pt-2 text-xs" role="group" aria-label={label}>
       <p className="font-semibold text-muted-foreground">
-        {group.refs.length === 0 ? "연결된 근거 없음" : group.related ? "업무 건 관련 근거" : "판단 근거"}
+        {refs.length > 0 ? "판단 근거" : "판단 근거 미지정"}
       </p>
-      {(group.related ? group.refs.slice(0, 2) : group.refs).map((item) => (
+      {refs.map((item) => (
         <Link key={item.ref} href={evidenceHref(caseData, item.ref, from)} className="block break-keep [overflow-wrap:anywhere] text-primary underline-offset-2 hover:underline">
           {item.label} · {item.ref}
           {item.location && <span className="block text-muted-foreground">원문 위치 {item.location}</span>}
