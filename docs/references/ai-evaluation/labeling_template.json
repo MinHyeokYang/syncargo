@@ -1,0 +1,92 @@
+{
+  "scenario": "예시 · 적용 범위가 확인된 기존 확정 일정에 새 요청이 들어온 경우",
+  "case_group": "GROUP-PLACEHOLDER",
+  "input": {
+    "case_id": "CASE-PLACEHOLDER",
+    "as_of": "2026-11-15T18:00:00+09:00",
+    "candidates": [
+      {
+        "shipment_id": "SHIP-PLACEHOLDER",
+        "shipper": "가상 화주",
+        "reference_ids": [
+          "BK-PLACEHOLDER"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "MAIL-01",
+        "format": "email",
+        "role": "carrier",
+        "available_at": "2026-11-12T10:00:00+09:00",
+        "location": "메일 본문",
+        "text": "[BK-PLACEHOLDER] 2026-11-25 선적으로 최종 확정했습니다."
+      },
+      {
+        "id": "MAIL-02",
+        "format": "email",
+        "role": "shipper",
+        "available_at": "2026-11-14T10:00:00+09:00",
+        "location": "메일 본문",
+        "text": "2026-11-27로 변경을 요청합니다."
+      }
+    ],
+    "focus": [
+      "sailing_date"
+    ]
+  },
+  "expected": {
+    "case_id": "CASE-PLACEHOLDER",
+    "link": {
+      "decision": "matched",
+      "shipment_id": "SHIP-PLACEHOLDER",
+      "candidate_ids": [
+        "SHIP-PLACEHOLDER"
+      ],
+      "reason": "부킹 번호 일치",
+      "evidence": [
+        {
+          "source_id": "MAIL-01",
+          "quote": "BK-PLACEHOLDER"
+        }
+      ]
+    },
+    "facts": [
+      {
+        "field": "sailing_date",
+        "status": "requested",
+        "current_value": "2026-11-25",
+        "proposed_value": "2026-11-27",
+        "unit": null,
+        "scope": "shipment",
+        "alternatives": [],
+        "evidence": [
+          {
+            "source_id": "MAIL-01",
+            "quote": "2026-11-25 선적으로 최종 확정했습니다."
+          },
+          {
+            "source_id": "MAIL-02",
+            "quote": "2026-11-27로 변경을 요청합니다."
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "field": "sailing_date",
+        "kind": "request_confirmation",
+        "owner_role": null,
+        "due_at": null,
+        "status": "todo",
+        "text": "변경 요청 승인 여부 확인",
+        "evidence": [
+          {
+            "source_id": "MAIL-02",
+            "quote": "2026-11-27로 변경을 요청합니다."
+          }
+        ]
+      }
+    ]
+  }
+}

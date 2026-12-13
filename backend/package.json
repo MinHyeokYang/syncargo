@@ -1,0 +1,24 @@
+{
+  "name": "@syncargo/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SynCargo 데이터·도메인 계층 (지금은 mock, 나중에 Supabase·Microsoft Graph)",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.9.0",
+    "@types/node": "^20",
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@kenjiuno/msgreader": "^1.29.0",
+    "ai": "^7.0.185",
+    "mailparser": "^3.15.1",
+    "pdf-parse": "^2.4.5",
+    "zod": "^4.6.7"
+  }
+}

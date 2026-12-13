@@ -1,0 +1,26 @@
+SynCargo 작업 트리 스냅샷
+기준 커밋: c240c120193a4336d3ccb334d63a29a348f5a9b8
+로그 파일은 아래 상태에 표시되더라도 ZIP에서 제외됨.
+
+## work/mail-analysis-pilot
+ M .gitignore
+ M README.md
+ M backend/package.json
+ M backend/src/data.ts
+ M backend/src/mock/index.ts
+ M frontend/app/(app)/handover/[id]/page.tsx
+ M frontend/app/(app)/handover/handover-preview.tsx
+ M frontend/app/(app)/handover/handover-status.tsx
+ M frontend/app/(app)/handover/new/preview/page.tsx
+ M frontend/app/owner/cases/[code]/owner-case-view.tsx
+ M frontend/components/app/flow-tile.tsx
+ M frontend/lib/demo-state.tsx
+ M package-lock.json
+?? backend/src/mail-pilot-samples.ts
+?? backend/src/mail-pilot-store.ts
+?? backend/src/mail-pilot.ts
+?? debug.log
+?? frontend/app/(app)/handover/handover-pending-list.tsx
+?? frontend/app/(app)/mail-pilot/access.ts
+?? frontend/app/(app)/mail-pilot/actions.ts
+?? frontend/app/(app)/mail-pilot/page.tsx
