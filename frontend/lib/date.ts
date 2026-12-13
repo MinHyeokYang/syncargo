@@ -1,12 +1,12 @@
 /** 화면용 날짜 표시. 기준일·D-day 계산 규칙은 backend(domain)에 있다. */
-import { TODAY, daysUntil, toUTC } from "@syncargo/backend/domain";
+import { daysUntil, todayInSeoul, toUTC } from "@syncargo/backend/domain";
 
-export { TODAY, daysUntil };
+export { daysUntil, todayInSeoul };
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
 /** "D-2" / "D-Day" / "D+1" */
-export function ddayLabel(date: string, today: string = TODAY): string {
+export function ddayLabel(date: string, today = todayInSeoul()): string {
   const n = daysUntil(date, today);
   if (n === 0) return "D-Day";
   return n > 0 ? `D-${n}` : `D+${-n}`;
@@ -50,7 +50,7 @@ export function formatDateTime(dt: string): string {
 }
 
 /** "09:12" 또는 기준일이 아니면 "11/14" */
-export function formatRelative(dt: string, today: string = TODAY): string {
+export function formatRelative(dt: string, today = todayInSeoul()): string {
   return dt.slice(0, 10) === today ? dt.slice(11, 16) : formatMD(dt);
 }
 

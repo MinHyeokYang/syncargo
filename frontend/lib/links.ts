@@ -1,17 +1,20 @@
 /** 화면 간 링크. 번호 없는 건은 내부 id로 연결한다. */
 
-export function caseHref(c: { id: string; code: string | null }): string {
-  return `/cases/${encodeURIComponent(c.code ?? c.id)}`;
+export function caseHref(c: { id: string; code: string | null }, asOf?: string): string {
+  const base = `/cases/${encodeURIComponent(c.code ?? c.id)}`;
+  return asOf ? `${base}?${new URLSearchParams({ asOf })}` : base;
 }
 
 /** 원문 보기로 들어온 화면 ('← 돌아가기'가 그 화면으로 돌아감) */
-export type EvidenceFrom = { kind: "case" } | { kind: "shipper"; id: string } | { kind: "review" };
+export type EvidenceFrom = { kind: "case" } | { kind: "shipper"; id: string } | { kind: "review" } | { kind: "snapshot"; at: string };
 
 export function evidenceHref(c: { id: string; code: string | null }, itemId?: string | null, from?: EvidenceFrom): string {
   const base = `${caseHref(c)}/evidence`;
   const q = new URLSearchParams();
   if (itemId) q.set("item", itemId);
-  if (from && from.kind !== "case") q.set("from", from.kind === "shipper" ? `shipper:${from.id}` : "review");
+  if (from?.kind === "review") q.set("from", "review");
+  if (from?.kind === "shipper") q.set("from", `shipper:${from.id}`);
+  if (from?.kind === "snapshot") q.set("from", `snapshot:${from.at}`);
   const s = q.toString();
   return s ? `${base}?${s}` : base;
 }
@@ -19,6 +22,7 @@ export function evidenceHref(c: { id: string; code: string | null }, itemId?: st
 export function parseEvidenceFrom(v: string | undefined): EvidenceFrom {
   if (v === "review") return { kind: "review" };
   if (v?.startsWith("shipper:")) return { kind: "shipper", id: v.slice("shipper:".length) };
+  if (v?.startsWith("snapshot:")) return { kind: "snapshot", at: v.slice("snapshot:".length) };
   return { kind: "case" };
 }
 
@@ -37,7 +41,7 @@ export function casesHref(filter?: { shipper?: string; status?: "active" | "done
   return s ? `/cases?${s}` : "/cases";
 }
 
-export function reviewHref(tab?: "links" | "unclassified" | "history", itemId?: string): string {
+export function reviewHref(tab?: "links" | "unclassified" | "history" | "workbook", itemId?: string): string {
   const q = new URLSearchParams();
   if (tab) q.set("tab", tab);
   if (itemId) q.set("item", itemId);

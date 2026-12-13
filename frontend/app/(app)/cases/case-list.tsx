@@ -40,7 +40,7 @@ export function CaseList({
   const [tab, setTab] = useState<Tab>(initialTab);
   const [shipperId, setShipperId] = useState(initialShipperId);
   const [includeNoBl, setIncludeNoBl] = useState(true);
-  const [sort, setSort] = useState<Sort>("deadline");
+  const [sort, setSort] = useState<Sort>(() => cases.some((c) => c.imported) ? "recent" : "deadline");
   const [doneShown, setDoneShown] = useState(DONE_PAGE);
   const [banner, setBanner] = useState(fromShipperCard);
 
@@ -183,7 +183,7 @@ export function CaseList({
                 "group relative flex cursor-pointer items-center gap-4 border-b border-divider px-4 py-3.5 text-sm outline-none",
                 "hover:z-10 hover:rounded-lg hover:border-transparent hover:bg-brand-soft/60 hover:ring-1 hover:ring-brand-muted",
                 "focus-visible:z-10 focus-visible:rounded-lg focus-visible:bg-brand-soft/60 focus-visible:ring-1 focus-visible:ring-brand-muted",
-                c.status === "needs_check" && "bg-danger-row",
+                c.status === "needs_check" && !c.imported && "bg-danger-row",
               )}
             >
               <span className="w-[140px]">

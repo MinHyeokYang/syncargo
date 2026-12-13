@@ -9,11 +9,13 @@ import { Dropdown, UnderlineTabs } from "@/components/app/form-controls";
 import { Pill } from "@/components/app/status-pill";
 import { EditedValueNote, ValueEditButton } from "@/components/app/value-edit";
 import type { CorrectionLogDetail, ReviewItemDetail } from "@syncargo/backend/data";
+import type { WorkbookReviewGroup } from "@syncargo/backend/workbook-data";
 import { useDemoState, type LocalCorrection } from "@/lib/demo-state";
-import { formatDateTime, formatMD, TODAY, daysUntil } from "@/lib/date";
+import { formatDateTime, formatMD, todayInSeoul, daysUntil } from "@/lib/date";
 import { EXTRACTED_FIELD_LABEL, NO_CODE_LABEL } from "@/lib/labels";
+import { caseHref, evidenceHref } from "@/lib/links";
 
-export type ReviewTab = "links" | "unclassified" | "history";
+export type ReviewTab = "links" | "unclassified" | "history" | "workbook";
 
 type LinkOptions = {
   shippers: { id: string; name: string }[];
@@ -31,6 +33,7 @@ type Props = {
   initialTab: ReviewTab;
   initialItemId: string | null;
   evidenceHrefByMail: Record<string, string | null>;
+  workbookReviews: WorkbookReviewGroup[];
 };
 
 export function ReviewView(props: Props) {
@@ -45,7 +48,9 @@ export function ReviewView(props: Props) {
   const [period, setPeriod] = useState<"7d" | "today" | "all">("7d");
 
   const right =
-    tab === "links" ? (
+    tab === "workbook" ? (
+      <span className="text-[13px] text-muted-foreground">가져온 자료에서 근거를 대조할 업무 건</span>
+    ) : tab === "links" ? (
       <span className="text-[13px] text-muted-foreground">틀린 연결을 발견하고 고치는 곳</span>
     ) : tab === "unclassified" ? (
       <span className="text-[13px] text-muted-foreground">어느 건에도 붙지 않은 메일</span>
@@ -79,17 +84,53 @@ export function ReviewView(props: Props) {
         onChange={setTab}
         right={right}
         tabs={[
-          { value: "links", label: "확인 필요한 연결", badge: <Pill tone={links.length ? "red" : "gray"}>{links.length}</Pill> },
+          { value: "workbook", label: "업무 검토", badge: <Pill tone={props.workbookReviews.length ? "yellow" : "gray"}>{props.workbookReviews.length}</Pill> },
+          { value: "links", label: "메일 연결 검토", badge: <Pill tone={links.length ? "red" : "gray"}>{links.length}</Pill> },
           { value: "unclassified", label: "미분류 메일", badge: <Pill tone="gray">{unclassified.length}</Pill> },
           { value: "history", label: "수정 이력" },
         ]}
       />
+      {tab === "workbook" && <WorkbookReview groups={props.workbookReviews} />}
       {tab === "links" && <LinksTab {...props} open={links} />}
       {tab === "unclassified" && <UnclassifiedTab {...props} open={unclassified} />}
       {tab === "history" && (
         <HistoryTab logs={props.logs} person={person} period={period} evidenceHrefByMail={props.evidenceHrefByMail} />
       )}
     </>
+  );
+}
+
+function WorkbookReview({ groups }: { groups: WorkbookReviewGroup[] }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.length === 0 && <Card className="text-sm text-muted-foreground">업무 검토 대상이 없어요.</Card>}
+      {groups.map((group) => {
+        const c = { id: group.code, code: group.code };
+        return (
+          <Card key={group.code} className="flex flex-col gap-2">
+            <CardHeader
+              title={`${group.code} · ${group.shipper}`}
+              count={group.items.length}
+              action={<Link className="text-sm font-semibold text-primary hover:underline" href={caseHref(c)}>업무 상세 →</Link>}
+            />
+            <ul className="divide-y divide-divider">
+              {group.items.map((item, index) => (
+                <li key={index} className="space-y-1 py-3 text-sm">
+                  <p>{item.text}</p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {item.refs.map((ref) => (
+                      <Link key={ref.ref} href={evidenceHref(c, ref.ref, { kind: "review" })} className="text-xs font-semibold text-primary hover:underline">
+                        {ref.ref} · {ref.label}
+                      </Link>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        );
+      })}
+    </div>
   );
 }
 
@@ -545,7 +586,7 @@ function HistoryTab({
     return all.filter((l) => {
       if (person !== "all" && l.correctedByName !== person) return false;
       const ago = -daysUntil(l.correctedAt);
-      if (period === "today") return l.correctedAt.slice(0, 10) === TODAY;
+      if (period === "today") return l.correctedAt.slice(0, 10) === todayInSeoul();
       if (period === "7d") return ago <= 7;
       return true;
     });

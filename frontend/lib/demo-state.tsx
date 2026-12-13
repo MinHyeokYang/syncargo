@@ -103,12 +103,10 @@ interface DemoState {
 
 const Ctx = createContext<DemoState | null>(null);
 
-/** 데모 시각: 기준일 2026-11-16 + 현재 시:분 */
+/** 기록에 사용하는 현재 한국 시각. */
 export function demoNow(): string {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `2026-11-16T${hh}:${mm}:00+09:00`;
+  const seoul = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  return `${seoul.toISOString().slice(0, 19)}+09:00`;
 }
 
 export function DemoStateProvider({

@@ -9,10 +9,11 @@ import { ProgressSteps } from "@/components/app/progress-steps";
 import { StatusPill } from "@/components/app/status-pill";
 import { Timeline, type TimelineEntry } from "@/components/app/timeline";
 import type { CaseDetail } from "@syncargo/backend/data";
+import type { WorkbookCaseInfo } from "@syncargo/backend/workbook-data";
 import { useDemoState } from "@/lib/demo-state";
 import { daysUntil, ddayLabel, formatMD, formatMDW } from "@/lib/date";
 import { CASE_KIND_LABEL, NO_CODE_LABEL, OFF_MAIL_SOURCE_LABEL, STAGES, TRADE_TYPE_LABEL } from "@/lib/labels";
-import { evidenceHref, reviewHref, shipperHref } from "@/lib/links";
+import { evidenceHref, reviewHref, shipperHref, type EvidenceFrom } from "@/lib/links";
 import type { OffMailInfo } from "@syncargo/backend/types";
 import { FlowArrow, FlowTile } from "@/components/app/flow-tile";
 import { OffMailDialog } from "./off-mail-dialog";
@@ -22,10 +23,12 @@ const offMailTitle = (o: OffMailInfo) => `${o.field} ${o.value}`.trim();
 /** W-05 건 상세 (+ W-06 메일 밖 정보 입력 모달) */
 export function CaseDetailView({
   detail,
+  initialAsOf,
   itemIdByMail,
   userId,
 }: {
   detail: CaseDetail;
+  initialAsOf: string;
   /** 첨부 "열기"가 원문 보기의 어떤 항목으로 갈지 */
   itemIdByMail: Record<string, string>;
   userId: string;
@@ -33,8 +36,10 @@ export function CaseDetailView({
   const { case: c, events, attachments, workbook } = detail;
   const { savedOffMail, openReviews } = useDemoState();
   const [dialog, setDialog] = useState<{ open: boolean; editing: OffMailInfo | null }>({ open: false, editing: null });
-  const [asOf, setAsOf] = useState("");
+  const [asOf, setAsOf] = useState(initialAsOf);
   const snapshot = workbook?.snapshots.find((entry) => entry.at === asOf);
+  const from: EvidenceFrom | undefined = snapshot ? { kind: "snapshot", at: snapshot.at } : undefined;
+  const evidence = snapshot?.evidence ?? workbook?.evidence;
   const status = snapshot?.status ?? c.status;
 
   // 메일 밖 정보: 서버 값 + 이번 세션에서 입력·수정한 값
@@ -48,7 +53,9 @@ export function CaseDetailView({
   const caseLabel = c.code ?? `${c.shipperName} ${CASE_KIND_LABEL[c.kind]}`;
   const stageNo = STAGES.findIndex((s) => s.key === c.stage) + 1;
   const deadline = snapshot ? null : c.nextDeadline;
-  const urgent = deadline ? daysUntil(deadline.date) <= 2 : false;
+  const remainingDays = deadline ? daysUntil(deadline.date) : null;
+  const urgent = remainingDays !== null && remainingDays >= 0 && remainingDays <= 2;
+  const timing = snapshot ? snapshot.dateNote : deadline ? `${deadlineDetail(deadline)} 전` : workbook ? "기한 미확인" : null;
 
   const edit = (o: OffMailInfo) => setDialog({ open: true, editing: o });
   const editButton = (o: OffMailInfo) => (
@@ -72,7 +79,7 @@ export function CaseDetailView({
     } else if (off) {
       action = editButton(off);
     } else if (e.workbookRef) {
-      action = <Link href={evidenceHref(c, e.workbookRef)} className="text-[13px] font-semibold text-primary hover:underline">근거 위치 ↗</Link>;
+      action = <Link href={evidenceHref(c, e.workbookRef, from)} className="text-[13px] font-semibold text-primary hover:underline">근거 위치 ↗</Link>;
     } else if (e.extractedItemId) {
       action = (
         <Link href={evidenceHref(c, e.extractedItemId)} className="text-[13px] font-semibold text-primary hover:underline">
@@ -123,7 +130,7 @@ export function CaseDetailView({
                 urgent ? "bg-danger-soft text-danger" : "bg-neutral-soft text-neutral",
               )}
             >
-              <span className="font-mono">{ddayLabel(deadline.date)}</span>
+              <span className="font-mono">{remainingDays !== null && remainingDays < 0 ? "기한 지남" : ddayLabel(deadline.date)}</span>
               {formatMDW(deadline.date)} {deadline.label}
             </span>
           )}
@@ -134,7 +141,7 @@ export function CaseDetailView({
         </div>
         <div className="flex gap-2">
           <Button variant="outline" asChild>
-            <Link href={evidenceHref(c)}>{workbook ? "근거 자료 보기" : "원문 보기"}</Link>
+            <Link href={evidenceHref(c, null, from)}>{workbook ? "근거 자료 보기" : "원문 보기"}</Link>
           </Button>
           <Button onClick={() => setDialog({ open: true, editing: null })}>+ 메일 밖 정보 입력</Button>
         </div>
@@ -159,22 +166,27 @@ export function CaseDetailView({
 
       {/* 현재 상황 → 필요한 것 → 다음 행동 순서로 읽히게 */}
       <div className="flex items-stretch gap-2">
-        <FlowTile no={1} label="현재 상황" value={snapshot?.summary ?? c.stateSummary} sub={snapshot ? snapshot.dateNote ?? "—" : c.stateNote} />
+        <FlowTile no={1} label="현재 상황" value={snapshot?.summary ?? c.stateSummary}
+          sub={workbook ? undefined : c.stateNote}
+          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.status} label="현재 상황의 근거" />}
+        />
         <FlowArrow />
         <FlowTile
           no={2}
           label="필요한 것"
           value={(snapshot ? snapshot.need : c.need?.title) ?? "지금 필요한 것 없음"}
-          sub={snapshot ? "—" : c.need?.note || "—"}
+          sub={workbook ? undefined : c.need?.note || "—"}
           tone={status === "needs_check" ? "red" : "white"}
+          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.need} label="필요한 것의 근거" />}
         />
         <FlowArrow />
         <FlowTile
           no={3}
           label="다음 행동"
           value={(snapshot ? snapshot.nextAction : c.nextAction) ?? "—"}
-          sub={[`담당 ${c.ownerName}`, deadline ? `${deadlineDetail(deadline)} 전` : workbook ? "기한 미확인" : null].filter(Boolean).join(" · ")}
+          sub={[`담당 ${c.ownerName}`, timing, workbook && !snapshot ? deadline?.detail ?? (c.stateNote !== "기한 미확인" ? c.stateNote : null) : null].filter(Boolean).join(" · ")}
           tone="blue"
+          evidence={evidence && <CardEvidence caseData={c} from={from} group={evidence.next} label="기한과 다음 행동의 근거" />}
         />
       </div>
 
@@ -273,6 +285,27 @@ export function CaseDetailView({
         userId={userId}
       />
     </>
+  );
+}
+
+function CardEvidence({ caseData, from, group, label }: {
+  caseData: CaseDetail["case"];
+  from?: EvidenceFrom;
+  group: WorkbookCaseInfo["evidence"]["status"];
+  label: string;
+}) {
+  return (
+    <div className="mt-1 space-y-1 border-t border-border pt-2 text-xs" role="group" aria-label={label}>
+      <p className="font-semibold text-muted-foreground">
+        {group.refs.length === 0 ? "연결된 근거 없음" : group.related ? "업무 건 관련 근거" : "판단 근거"}
+      </p>
+      {(group.related ? group.refs.slice(0, 2) : group.refs).map((item) => (
+        <Link key={item.ref} href={evidenceHref(caseData, item.ref, from)} className="block break-keep [overflow-wrap:anywhere] text-primary underline-offset-2 hover:underline">
+          {item.label} · {item.ref}
+          {item.location && <span className="block text-muted-foreground">원문 위치 {item.location}</span>}
+        </Link>
+      ))}
+    </div>
   );
 }
 

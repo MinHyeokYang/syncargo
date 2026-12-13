@@ -25,12 +25,13 @@ const DOT: Record<CaseEventKind, string> = {
 
 /** R-06 건 상세 (열람): 맨 위에 현재 상황 → 왜 막혔나 → 지금 누가 무엇을 해야 하나 */
 export function OwnerCaseView({ detail }: { detail: CaseDetail }) {
-  const { case: c, owner, events, attachments, offMailInfos, extractedItems } = detail;
+  const { case: c, owner, events, attachments, offMailInfos, extractedItems, workbook } = detail;
   const [openQuote, setOpenQuote] = useState<string | null>(null);
   const [shareRequested, setShareRequested] = useState(false);
 
   const deadline = c.nextDeadline;
-  const urgent = deadline ? daysUntil(deadline.date) <= 2 : false;
+  const remainingDays = deadline ? daysUntil(deadline.date) : null;
+  const urgent = remainingDays !== null && remainingDays >= 0 && remainingDays <= 2;
   const stageNo = STAGES.findIndex((s) => s.key === c.stage) + 1;
   const issue = events.find((e) => e.kind === "issue");
   const stopped = c.blocked ? -daysUntil(c.blocked.since) : null;
@@ -57,7 +58,7 @@ export function OwnerCaseView({ detail }: { detail: CaseDetail }) {
               )}
             >
               <span className="font-mono">{ddayLabel(deadline.date)}</span>
-              {formatMDW(deadline.date)} {deadline.label}
+              {formatMDW(deadline.date)} {deadline.label}{remainingDays !== null && remainingDays < 0 ? " · 기한 지남" : ""}
             </span>
           )}
           <Link href={ownerShipperHref(c.shipperId)} className="text-base font-semibold text-primary hover:underline">
@@ -112,7 +113,9 @@ export function OwnerCaseView({ detail }: { detail: CaseDetail }) {
         <div className="flex flex-col gap-0.5">
           <p className="text-[15px] font-bold text-primary">메일 원문은 담당자만 봐요</p>
           <p className="text-[13px] leading-normal text-ink-2">
-            대표 화면에서는 AI가 정리한 요약과 근거가 된 문장만 보여요. 원문이 꼭 필요하면 담당자({owner.name})에게 공유를 요청하세요.
+            {workbook
+              ? "현재 화면은 익명화한 메일 정리 자료를 바탕으로 표시합니다."
+              : `대표 화면에서는 AI가 정리한 요약과 근거가 된 문장만 보여요. 원문이 꼭 필요하면 담당자(${owner.name})에게 공유를 요청하세요.`}
           </p>
         </div>
       </div>

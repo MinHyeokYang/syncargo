@@ -4,8 +4,8 @@
  * 서버(Next.js 서버 컴포넌트·Server Action)에서만 호출할 것 — 클라이언트 컴포넌트는 `import type`만.
  */
 import * as initialData from "./mock";
-import { NO_CODE_LABEL, STAGE_ORDER, STATUS_RANK, daysUntil } from "./domain";
-import { loadWorkbookData, type WorkbookCaseInfo } from "./workbook-data";
+import { NO_CODE_LABEL, STAGE_ORDER, STATUS_RANK, daysUntil, todayInSeoul } from "./domain";
+import { loadWorkbookData, type WorkbookCaseInfo, type WorkbookReviewGroup } from "./workbook-data";
 import type {
   Attachment,
   CompanyContract,
@@ -42,6 +42,7 @@ export interface EvidenceRef {
 export interface CaseSummary extends Case {
   shipperName: string;
   ownerName: string;
+  imported: boolean;
 }
 
 export interface MailWithAttachments extends Mail {
@@ -59,9 +60,11 @@ export interface HomeTask {
 export interface HomeData {
   user: User;
   imported: boolean;
+  workbookAsOf: string | null;
+  workbookReviewCount: number;
   receivedHandover: { fromName: string; shipperSummary: string; approvedAt: string } | null;
   tasks: HomeTask[];
-  /** 오늘 움직인 건 — 확인 필요가 먼저 */
+  /** 최근 변경 기록. */
   movedCases: CaseSummary[];
 }
 
@@ -150,7 +153,10 @@ function findShipper(id: string): Shipper {
 }
 
 function summarize(c: Case): CaseSummary {
-  return { ...clone(c), shipperName: findShipper(c.shipperId).name, ownerName: userName(c.ownerId) ?? "" };
+  return {
+    ...clone(c), shipperName: findShipper(c.shipperId).name, ownerName: userName(c.ownerId) ?? "",
+    imported: workbook?.details.has(c.id) ?? false,
+  };
 }
 
 function withAttachments(m: Mail): MailWithAttachments {
@@ -168,6 +174,11 @@ function byDeadline(a: Case, b: Case): number {
   const dbb = b.nextDeadline?.date ?? "9999-12-31";
   if (da !== dbb) return byAsc(da, dbb);
   return STATUS_RANK[a.status] - STATUS_RANK[b.status];
+}
+
+function byImportedDeadline(a: Case, b: Case, today: string): number {
+  const rank = (date: string | undefined) => !date ? 1 : date < today ? 2 : 0;
+  return rank(a.nextDeadline?.date) - rank(b.nextDeadline?.date) || byDeadline(a, b);
 }
 
 const DOC_ORDER = ["B/L", "Invoice", "Packing List"];
@@ -201,6 +212,7 @@ export async function getMailboxConnection(): Promise<MailboxConnection | null> 
 
 export async function getHome(): Promise<HomeData> {
   const user = await getCurrentUser();
+  const today = todayInSeoul();
 
   const h = db.handovers.find((x) => x.toUserId === user.id && x.status === "approved");
   const receivedHandover = h
@@ -216,31 +228,44 @@ export async function getHome(): Promise<HomeData> {
 
   const tasks = db.caseTasks
     .filter((t) => t.ownerId === user.id && !t.done)
-    .sort((a, b) => byAsc(a.dueDate ?? "9999-12-31", b.dueDate ?? "9999-12-31"))
     .map((t) => ({
       id: t.id,
       title: t.title,
       dueDate: t.dueDate,
-      daysLeft: t.dueDate ? daysUntil(t.dueDate) : null,
+      daysLeft: t.dueDate ? daysUntil(t.dueDate, today) : null,
       case: summarize(findCase(t.caseId)!),
-    }));
+    }))
+    .sort((a, b) => byAsc(a.dueDate ?? "9999-12-31", b.dueDate ?? "9999-12-31") ||
+      (workbook ? byDesc(a.case.updatedAt, b.case.updatedAt) : 0));
 
   const movedCases = db.cases
     .filter((c) => c.ownerId === user.id && c.status !== "done" && c.latestChange)
-    .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || byDesc(a.latestChange!.at, b.latestChange!.at))
+    .sort((a, b) => (workbook ? 0 : STATUS_RANK[a.status] - STATUS_RANK[b.status]) || byDesc(a.latestChange!.at, b.latestChange!.at))
     .map(summarize);
 
-  return { user, imported: Boolean(workbook), receivedHandover, tasks, movedCases };
+  const workbookAsOf = workbook?.cases.reduce<string | null>(
+    (latest, c) => !latest || c.updatedAt > latest ? c.updatedAt : latest, null,
+  ) ?? null;
+  return {
+    user, imported: Boolean(workbook), workbookAsOf, workbookReviewCount: workbook?.reviews.length ?? 0,
+    receivedHandover, tasks, movedCases,
+  };
 }
 
 /* ───────────── 업무 건 (W-04 / W-05 / W-07) ───────────── */
 
-/** 내가 맡은 진행 중인 건 + 완료 건. 정렬: 다음 기한 가까운 순 · 같으면 확인 필요 먼저 */
+/** 내가 맡은 진행 중인 건과 완료 건. 가져온 자료의 기한 정렬에서는 지난 건을 뒤에 둔다. */
 export async function getCases(): Promise<CaseSummary[]> {
   const mine = db.cases.filter((c) => c.ownerId === db.CURRENT_USER_ID);
-  const active = mine.filter((c) => c.status !== "done").sort(byDeadline);
+  const today = todayInSeoul();
+  const active = mine.filter((c) => c.status !== "done")
+    .sort(workbook ? (a, b) => byImportedDeadline(a, b, today) : byDeadline);
   const done = mine.filter((c) => c.status === "done").sort((a, b) => byDesc(a.closedAt ?? "", b.closedAt ?? ""));
   return [...active, ...done].map(summarize);
+}
+
+export async function getWorkbookReviewGroups(): Promise<WorkbookReviewGroup[]> {
+  return clone(workbook?.reviews ?? []);
 }
 
 /** id 또는 건 번호(SC-2611-014)로 조회 */
@@ -705,7 +730,7 @@ export interface CompanyOverview {
   /** 확인 필요: 확인 필요 건 + 열린 검토 + 확인 안 된 조건 */
   needsCheckCount: number;
   shippers: CompanyShipperRow[];
-  /** 기한 임박 · 미결 건 */
+  /** 기한이 있는 미결 건 */
   urgentCases: CaseSummary[];
   handovers: HandoverSummary[];
 }

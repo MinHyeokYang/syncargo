@@ -9,7 +9,7 @@ import { Dropdown, UnderlineTabs } from "@/components/app/form-controls";
 import { Pill } from "@/components/app/status-pill";
 import type { MailScope, Member } from "@syncargo/backend/data";
 import { useDemoState } from "@/lib/demo-state";
-import { TODAY, formatDateTime } from "@/lib/date";
+import { formatDateTime, todayInSeoul } from "@/lib/date";
 import { ROLE_LABEL } from "@/lib/labels";
 import type { MailboxConnection, Role } from "@syncargo/backend/types";
 
@@ -47,7 +47,7 @@ export function SettingsView({
   const demoOnly = (what: string) => setNotice(`${what}는 실제 메일 연동(Microsoft Graph) 후에 동작합니다. 지금은 데모라 상태만 보여요.`);
 
   const lastSync = mailbox?.lastSyncAt
-    ? `${mailbox.lastSyncAt.slice(0, 10) === TODAY ? `오늘 ${mailbox.lastSyncAt.slice(11, 16)}` : formatDateTime(mailbox.lastSyncAt)} · 실패 ${mailbox.lastSyncFailedCount}건`
+    ? `${mailbox.lastSyncAt.slice(0, 10) === todayInSeoul() ? `오늘 ${mailbox.lastSyncAt.slice(11, 16)}` : formatDateTime(mailbox.lastSyncAt)} · 실패 ${mailbox.lastSyncFailedCount}건`
     : "아직 없음";
   const done = mailSetupDone ? 3 : (mailbox?.setupStepsDone ?? 0);
   const status = STATUS[mailbox?.status ?? "disconnected"];

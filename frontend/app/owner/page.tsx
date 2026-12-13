@@ -4,7 +4,7 @@ import { DdayBadge } from "@/components/app/dday-badge";
 import { Page } from "@/components/app/page-header";
 import { StatTile } from "@/components/app/stat-tile";
 import { getCompanyOverview } from "@syncargo/backend/data";
-import { TODAY, formatKoreanDate } from "@/lib/date";
+import { formatKoreanDate, todayInSeoul } from "@/lib/date";
 import { NO_CODE_LABEL } from "@/lib/labels";
 import { ownerCaseHref, ownerHandoverHref } from "@/lib/links";
 import { HandoverRow } from "./handover-row";
@@ -16,7 +16,7 @@ export default async function OwnerHomePage() {
   return (
     <Page owner crumbs={[{ label: "홈" }]}>
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-muted-foreground">{formatKoreanDate(TODAY)}</p>
+        <p className="text-sm font-medium text-muted-foreground">{formatKoreanDate(todayInSeoul())}</p>
         <h1 className="text-[26px] font-bold text-foreground">회사 현황</h1>
         <p className="text-sm text-muted-foreground">누구를 감시하는 화면이 아니라, 막힌 일을 먼저 풀기 위한 화면이에요</p>
       </div>
@@ -39,7 +39,7 @@ export default async function OwnerHomePage() {
 
         <div className="flex w-[420px] shrink-0 flex-col gap-5">
           <Card className="flex flex-col gap-1">
-            <CardHeader title="기한 임박 · 미결 건" description="기한 가까운 순" />
+            <CardHeader title="기한이 있는 미결 건" />
             {o.urgentCases.map((c) => (
               <Link
                 key={c.id}

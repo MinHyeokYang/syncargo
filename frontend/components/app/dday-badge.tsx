@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { daysUntil, ddayLabel } from "@/lib/date";
 
-/** D-day 배지 (기준일 2026-11-16). D-2 이내는 빨강, 그 외 회색. */
+/** D-day 배지. 앞으로 이틀 이내에 도래하는 기한만 강조한다. */
 export function DdayBadge({
   date,
   variant = "badge",

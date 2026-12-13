@@ -34,8 +34,8 @@ export default async function EvidencePage({
     from.kind === "shipper"
       ? { href: shipperHref(from.id), label: `${c.shipperName} 화주 카드` }
       : from.kind === "review"
-        ? { href: "/review", label: "검토함" }
-        : { href: caseHref(c), label: "건 상세" };
+        ? { href: data.workbook ? reviewHref("workbook") : "/review", label: "검토함" }
+        : { href: caseHref(c, from.kind === "snapshot" ? from.at : undefined), label: "건 상세" };
 
   return (
     <Page
@@ -52,7 +52,7 @@ export default async function EvidencePage({
         <p className="text-[13px] text-muted-foreground">{back.label}에서 왔어요 · 누르면 들어오기 전 화면으로 돌아가요</p>
       </div>
 
-      {data.workbook ? <WorkbookEvidence data={data} reference={itemParam} /> : (
+      {data.workbook ? <WorkbookEvidence data={data} from={from} reference={itemParam} /> : (
       <div className="flex items-start gap-5">
         <Card className="flex w-[420px] shrink-0 flex-col gap-2">
           <CardHeader title="추출된 항목" description="항목마다 근거 메일이 연결돼 있어요" />

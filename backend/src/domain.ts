@@ -3,8 +3,16 @@
  */
 import type { CaseStage, CaseStatus } from "./types";
 
-/** 데모 기준 날짜: 2026-11-16(월). D-day는 모두 이 날짜 기준. 실제 운영 시 오늘 날짜로 교체. */
-export const TODAY: string = "2026-11-16";
+const SEOUL_DATE = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function todayInSeoul(now = new Date()): string {
+  return SEOUL_DATE.format(now);
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -14,7 +22,7 @@ export function toUTC(date: string): number {
 }
 
 /** 기준일로부터 남은 일수 (양수 = 미래) */
-export function daysUntil(date: string, today: string = TODAY): number {
+export function daysUntil(date: string, today = todayInSeoul()): number {
   return Math.round((toUTC(date) - toUTC(today)) / DAY_MS);
 }
 

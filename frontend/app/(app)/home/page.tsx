@@ -6,36 +6,39 @@ import { Page } from "@/components/app/page-header";
 import { Pill, StatusPill } from "@/components/app/status-pill";
 import { Button } from "@/components/ui/button";
 import { getHome, type HomeTask } from "@syncargo/backend/data";
-import { TODAY, ddayLabel, formatKoreanDate, formatMD, formatMDW } from "@/lib/date";
+import { ddayLabel, formatKoreanDate, formatMD, formatMDW, todayInSeoul } from "@/lib/date";
 import { NO_CODE_LABEL } from "@/lib/labels";
 import { caseHref, handoverHref, shipperHref } from "@/lib/links";
 import { ReviewCard } from "./review-widgets";
 
-/** W-01 홈 (리디자인 v2): 처리해야 할 일이 맨 위, 급함(D-2 이내) / 이번 주로 나눠 급한 순 */
+/** W-01 홈: 기한을 기준으로 다음 행동을 구분한다. */
 export default async function HomePage() {
-  const { user, imported, receivedHandover, tasks, movedCases } = await getHome();
-  const urgent = tasks.filter((t) => t.daysLeft !== null && t.daysLeft <= 2);
+  const { user, imported, workbookAsOf, workbookReviewCount, receivedHandover, tasks, movedCases } = await getHome();
+  const overdue = tasks.filter((t) => t.daysLeft !== null && t.daysLeft < 0);
+  const urgent = tasks.filter((t) => t.daysLeft !== null && t.daysLeft >= 0 && t.daysLeft <= 2);
   const later = tasks.filter((t) => t.daysLeft !== null && t.daysLeft > 2);
   const undated = tasks.filter((t) => t.dueDate === null);
 
   return (
     <Page crumbs={[{ label: "홈" }]}>
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium text-muted-foreground">{imported ? "가져온 업무 자료" : `${formatKoreanDate(TODAY)} · 오늘 할 일`}</p>
+        <p className="text-sm font-medium text-muted-foreground">
+          {workbookAsOf ? `가져온 업무 자료 · 자료 기준 ${workbookAsOf.slice(0, 10)}` : `${formatKoreanDate(todayInSeoul())} · 오늘 할 일`}
+        </p>
         <h1 className="text-[26px] font-bold text-foreground">
           {user.name}님, {imported ? "확인할 일이" : "오늘 처리해야 할 일이"} {tasks.length}건 있어요
         </h1>
       </div>
 
       <div className="flex items-start gap-5">
-        <Card className="flex min-w-0 flex-1 flex-col gap-2 border-[1.5px] border-danger-border">
+        <Card className={cn("flex min-w-0 flex-1 flex-col gap-2", urgent.length > 0 && "border-[1.5px] border-danger-border")}>
           <CardHeader
             title={
               <span className="flex items-center gap-2">
-                처리해야 할 일 <Pill tone={tasks.length > 0 ? "red" : "gray"}>{tasks.length}</Pill>
+                처리해야 할 일 <Pill tone={urgent.length > 0 ? "red" : "gray"}>{tasks.length}</Pill>
               </span>
             }
-            description="급한 순 · 기한이 가까운 일이 맨 위에 있어요"
+            description={imported ? "업무 건마다 최근 자료에 기록된 다음 행동" : "기한에 따라 나눈 다음 행동"}
             action={
               <Link href="/cases" className="text-sm font-semibold text-primary hover:underline">
                 업무 건 전체 →
@@ -43,16 +46,18 @@ export default async function HomePage() {
             }
           />
           {tasks.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">처리해야 할 일이 없어요.</p>}
-          {urgent.length > 0 && <TaskGroup label={imported ? "기한이 기록된 일" : "급함 · D-2 이내"} urgent />}
+          {urgent.length > 0 && <TaskGroup label="기한 임박 · 오늘~이틀 이내" urgent />}
           {urgent.map((t) => (
             <TaskRow key={t.id} task={t} imported={imported} urgent />
           ))}
-          {later.length > 0 && <TaskGroup label="이번 주" />}
+          {later.length > 0 && <TaskGroup label="다가오는 기한" />}
           {later.map((t) => (
             <TaskRow key={t.id} task={t} imported={imported} />
           ))}
           {undated.length > 0 && <TaskGroup label="기한 미확인" />}
           {undated.map((t) => <TaskRow key={t.id} task={t} imported={imported} />)}
+          {overdue.length > 0 && <TaskGroup label="기한 지남" />}
+          {overdue.map((t) => <TaskRow key={t.id} task={t} imported={imported} />)}
         </Card>
 
         <div className="flex w-[380px] shrink-0 flex-col gap-5">
@@ -77,7 +82,7 @@ export default async function HomePage() {
               <p className="text-xs text-muted-foreground">누르면 인계·미결 현황의 ‘받은 인계’ 탭으로 바로 가요</p>
             </Card>
           )}
-          <ReviewCard />
+          <ReviewCard imported={imported} workbookReviewCount={workbookReviewCount} />
         </div>
       </div>
 
@@ -100,14 +105,14 @@ export default async function HomePage() {
             <span className="w-5" />
           </div>
           {movedCases.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">오늘 메일에서 바뀐 건이 없어요.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{imported ? "가져온 변경 기록이 없어요." : "오늘 메일에서 바뀐 건이 없어요."}</p>
           )}
           {movedCases.map((c) => (
             <div
               key={c.id}
               className={cn(
                 "relative flex items-center gap-4 border-b border-divider px-4 py-3.5 text-sm transition-colors hover:bg-subtle",
-                c.status === "needs_check" && "bg-danger-row hover:bg-danger-soft",
+                c.status === "needs_check" && !c.imported && "bg-danger-row hover:bg-danger-soft",
               )}
             >
               <span className="w-[110px]">

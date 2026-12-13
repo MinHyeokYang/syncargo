@@ -82,10 +82,23 @@ type WorkbookInput = {
   sources: WorkbookSource[];
 };
 
-export type WorkbookSnapshot = Omit<CaseFields, "status"> & { at: string; status: CaseStatus };
+type Decision = "status" | "need" | "next";
+type ReferenceSelection = { ref: string; label?: string };
+type EvidenceSelections = Partial<Record<Decision, ReferenceSelection[]>>;
+type EvidenceOverrides = Record<string, Record<string, EvidenceSelections>>;
+
+export type WorkbookEvidenceRef = { ref: string; label: string; location: string | null };
+type DecisionEvidence = Record<Decision, { related: boolean; refs: WorkbookEvidenceRef[] }>;
+export type WorkbookSnapshot = Omit<CaseFields, "status"> & { at: string; status: CaseStatus; evidence: DecisionEvidence };
+export type WorkbookReviewGroup = {
+  code: string;
+  shipper: string;
+  items: { text: string; refs: WorkbookEvidenceRef[] }[];
+};
 export type WorkbookCaseInfo = {
   asOf: string;
   source?: string | null;
+  evidence: DecisionEvidence;
   snapshots: WorkbookSnapshot[];
   checks: WorkbookCheck[];
   facts: WorkbookFact[];
@@ -103,6 +116,15 @@ const STAGES: Record<string, Case["stage"]> = {
 const EVENT_KINDS: Record<string, CaseEventKind> = {
   "요청": "request", "승인·확인": "confirm", "확인 필요": "issue",
 };
+const REVIEW_CUE = /불일치|충돌|상충|차이|미확인|확인 불가|미확보|단정할 수 없|명시되지 않/;
+
+function referenceCodes(text?: string | null): string[] {
+  return [...new Set(text?.match(/\b[ED]\d+\b/g) ?? [])];
+}
+
+function isMissingFile(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
 
 function at(day: string, time: string | null | undefined) {
   const clock = time?.match(/^\d{2}:\d{2}(?::\d{2})?$/)?.[0];
@@ -126,7 +148,7 @@ function groupByCode<T extends { code: string }>(rows: T[]) {
   return groups;
 }
 
-function readWorkbook(): WorkbookInput | null {
+function readWorkbook(): { data: WorkbookInput; overrides: EvidenceOverrides } | null {
   // The imported data may contain business information. Serve it only in the local dev app.
   if (process.env.NODE_ENV !== "development") return null;
   for (const folder of [process.cwd(), resolve(process.cwd(), "..")]) {
@@ -134,23 +156,33 @@ function readWorkbook(): WorkbookInput | null {
       const path = resolve(folder, ".syncargo-import", "workbook.json");
       const data = JSON.parse(readFileSync(path, "utf8")) as WorkbookInput;
       if (data.version !== 1) throw new Error("Unsupported SynCargo workbook import version");
-      return data;
+      const overrides = (() => {
+        try {
+          return JSON.parse(readFileSync(resolve(folder, ".syncargo-import", "field-evidence.json"), "utf8")) as EvidenceOverrides;
+        } catch (error) {
+          if (!isMissingFile(error)) throw error;
+          return {};
+        }
+      })();
+      return { data, overrides };
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      if (!isMissingFile(error)) throw error;
     }
   }
   return null;
 }
 
 export function loadWorkbookData(owner: User) {
-  const input = readWorkbook();
-  if (!input) return null;
+  const loaded = readWorkbook();
+  if (!loaded) return null;
+  const { data: input, overrides } = loaded;
 
   const details = new Map<string, WorkbookCaseInfo>();
   const shippers: Shipper[] = [];
   const cases: Case[] = [];
   const caseTasks: CaseTask[] = [];
   const caseEvents: CaseEvent[] = [];
+  const reviews: WorkbookReviewGroup[] = [];
   const snapshots = groupByCode(input.snapshots);
   const checks = groupByCode(input.checks);
   const facts = groupByCode(input.facts);
@@ -166,6 +198,35 @@ export function loadWorkbookData(owner: User) {
     const asOf = at(row.day, row.time);
     const trade = tradeType(row.transport);
     const relatedEvents = events.get(id) ?? [];
+    const relatedDocs = documents.get(id) ?? [];
+    const relatedChecks = checks.get(id) ?? [];
+    const references = new Map<string, WorkbookEvidenceRef>(
+      relatedEvents.map((event) => [event.ref, { ref: event.ref, label: event.category, location: event.location ?? null }]),
+    );
+    for (const doc of relatedDocs) references.set(doc.ref, { ref: doc.ref, label: doc.label, location: doc.location ?? null });
+    const resolveRefs = (selection: ReferenceSelection[]) => selection.flatMap(({ ref, label }) => {
+      const item = references.get(ref);
+      return item ? [{ ...item, label: label ?? item.label }] : [];
+    });
+    const fromIds = (refs?: string | null) => referenceCodes(refs).map((ref) => ({ ref }));
+    const decisionEvidence = (fields: CaseFields, key: string): DecisionEvidence => {
+      const common = resolveRefs(fromIds(fields.refs));
+      const allowed = new Set(common.map((item) => item.ref));
+      const selections = overrides[id]?.[key];
+      const choice = (field: Decision) => {
+        const exact = resolveRefs((selections?.[field] ?? []).filter(({ ref }) => allowed.has(ref)));
+        return exact.length ? { related: false, refs: exact } : { related: true, refs: common };
+      };
+      return { status: choice("status"), need: choice("need"), next: choice("next") };
+    };
+    if (status !== "done") {
+      const items = relatedChecks.flatMap((check) => {
+        if (check.category !== "검토 포인트" || !REVIEW_CUE.test(check.text)) return [];
+        const refs = resolveRefs(fromIds(check.refs));
+        return refs.length > 0 ? [{ text: check.text, refs }] : [];
+      });
+      if (items.length) reviews.push({ code: id, shipper: row.shipper, items });
+    }
     const datedEvents: CaseEvent[] = relatedEvents.flatMap((event) =>
       event.day ? [{
         id: `${id}-${event.ref}`,
@@ -207,17 +268,21 @@ export function loadWorkbookData(owner: User) {
     }
     caseEvents.push(...datedEvents);
     details.set(id, {
-      asOf, source: row.source,
-      snapshots: (snapshots.get(id) ?? []).map((snapshot) => ({
-        ...snapshot, status: STATUSES[snapshot.status] ?? status, at: at(snapshot.day, snapshot.time),
-      })),
-      checks: checks.get(id) ?? [],
+      asOf, source: row.source, evidence: decisionEvidence(row, `latest:${asOf}`),
+      snapshots: (snapshots.get(id) ?? []).map((snapshot) => {
+        const snapshotAt = at(snapshot.day, snapshot.time);
+        return {
+          ...snapshot, status: STATUSES[snapshot.status] ?? status, at: snapshotAt,
+          evidence: decisionEvidence(snapshot, snapshotAt),
+        };
+      }),
+      checks: relatedChecks,
       facts: facts.get(id) ?? [],
       events: relatedEvents,
-      documents: documents.get(id) ?? [],
+      documents: relatedDocs,
       sources: input.sources.filter((source) => source.code === id || (source.ref === row.source && !source.code)),
     });
   }
 
-  return { shippers, cases, caseTasks, caseEvents, details };
+  return { shippers, cases, caseTasks, caseEvents, details, reviews };
 }

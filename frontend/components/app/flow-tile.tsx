@@ -12,12 +12,14 @@ export function FlowTile({
   label,
   value,
   sub,
+  evidence,
   tone = "white",
 }: {
   no: number;
   label: string;
   value: React.ReactNode;
-  sub: React.ReactNode;
+  sub?: React.ReactNode;
+  evidence?: React.ReactNode;
   tone?: keyof typeof FLOW_TONE;
 }) {
   const t = FLOW_TONE[tone];
@@ -27,8 +29,9 @@ export function FlowTile({
         <span className={cn("flex size-[18px] items-center justify-center rounded-full text-[11px] font-bold", t.no)}>{no}</span>
         {label}
       </p>
-      <p className={cn("text-base leading-snug font-bold [overflow-wrap:anywhere]", t.value)}>{value}</p>
-      <p className={cn("text-xs [overflow-wrap:anywhere]", t.sub)}>{sub}</p>
+      <p className={cn("text-base leading-snug font-bold break-keep [overflow-wrap:anywhere]", t.value)}>{value}</p>
+      {sub && <p className={cn("text-xs break-keep [overflow-wrap:anywhere]", t.sub)}>{sub}</p>}
+      {evidence}
     </div>
   );
 }
